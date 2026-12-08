@@ -159,6 +159,11 @@ export class Store {
     return row.user_version;
   }
 
+  /** The underlying database, for modules that own their tables. */
+  get database(): DatabaseSync {
+    return this.db;
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
