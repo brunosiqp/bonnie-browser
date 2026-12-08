@@ -6,8 +6,12 @@ directories:
   buildResources: resources
 files:
   - out/**
+  - "!out/cli/**"
   - resources/**
   - package.json
+extraResources:
+  - from: out/cli
+    to: cli
 asar: true
 npmRebuild: false
 electronLanguages: [en-US, pt-BR]

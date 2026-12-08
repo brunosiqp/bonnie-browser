@@ -799,3 +799,35 @@ a.list-title:hover {
   color: inherit;
   font: inherit;
 }
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+
+.textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 9px 10px;
+  resize: vertical;
+}
+
+.input-code {
+  flex: none;
+  width: 110px;
+  text-transform: uppercase;
+}
+
+.form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}

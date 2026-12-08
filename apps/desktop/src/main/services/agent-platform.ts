@@ -1,9 +1,11 @@
 import { createPlatform, DEFAULT_PORT, type Platform } from '@bonnie/platform';
+import { Vault } from '@bonnie/vault';
 import { app } from 'electron';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import type { AppContext } from '../context';
 import { ElectronTabDriver } from './agent-driver';
+import { OsKeyProvider } from './key-store';
 
 function portIsFree(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -24,8 +26,14 @@ export async function startAgentPlatform(ctx: AppContext): Promise<Platform | nu
   }
   const wanted = Number(process.env['BONNIE_PLATFORM_PORT'] ?? ctx.pref('platformPort', DEFAULT_PORT));
   const port = Number.isInteger(wanted) && wanted > 0 && wanted < 65536 && (await portIsFree(wanted)) ? wanted : 0;
+  const dataDir = join(ctx.userData, 'platform');
+  // Credentials of identities and provider keys are wrapped by the operating system, like the personal vault.
+  const protectedVault = (file: string): Vault =>
+    new Vault(join(dataDir, file), new OsKeyProvider(join(dataDir, `${file}.key`), join(dataDir, file), (line) => ctx.log(line)));
   const platform = createPlatform({
-    dataDir: join(ctx.userData, 'platform'),
+    dataDir,
+    vault: protectedVault('vault.json'),
+    resources: { vault: protectedVault('resources.vault') },
     port,
     host: '127.0.0.1',
     drivers: { 'electron-tab': new ElectronTabDriver(ctx) },
@@ -33,7 +41,8 @@ export async function startAgentPlatform(ctx: AppContext): Promise<Platform | nu
   await platform.start();
   ctx.log(`agent platform listening on ${platform.url}`);
 
-  const cli = app.isPackaged ? `"${process.execPath}" --mcp` : 'bonnie mcp';
+  // The installed app carries the command line client next to its resources.
+  const cli = app.isPackaged ? join(process.resourcesPath, 'cli', 'bonnie.cmd') : 'bonnie';
   ctx.platform = {
     info: () => ({ running: true, url: platform.url, apiKey: platform.apiKey, mcpCommand: cli }),
     sessions: () => platform.engine.list().length,
