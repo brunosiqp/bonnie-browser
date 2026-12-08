@@ -7,6 +7,7 @@ import { defaultUiSettings, type Suggestion, type ThemeMode, type UiCommand, typ
 import { ProfileData } from './data';
 import { registerInternalProtocol } from './internal';
 import { registerPageBridge } from './pages';
+import { registerAutofill } from './services/autofill';
 import { registerAsBrowser } from './services/default-browser';
 import { DownloadManager } from './services/downloads';
 import { ExtensionManager } from './services/extensions';
@@ -118,6 +119,11 @@ export class AppContext {
       return controller.handle(command);
     });
     registerPageBridge(this);
+    registerAutofill(
+      this.profileData.store,
+      (id) => [...this.windows].some((w) => w.isPrivate && w.ownsWebContentsId(id)),
+      (message) => this.log(message),
+    );
     app.on('before-quit', () => {
       this.quitting = true;
       this.saveSessionNow();

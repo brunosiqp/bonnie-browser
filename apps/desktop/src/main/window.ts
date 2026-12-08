@@ -3,6 +3,7 @@ import {
   Menu,
   WebContentsView,
   clipboard,
+  dialog,
   nativeTheme,
   shell,
   type Input,
@@ -11,11 +12,14 @@ import {
   type WebContents,
 } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   NEWTAB_URL,
   type InternalPage,
   type Rect,
+  type SidebarItem,
+  type SidebarPanel,
   type TabGroup,
   type TabState,
   type UiCommand,
@@ -64,6 +68,43 @@ export interface WindowOptions {
 }
 
 const SUSPEND_AFTER_MS = 30 * 60 * 1000;
+
+/** Toggles a distraction-free reading view built from the main article content. */
+const READER_SCRIPT = `(() => {
+  const existing = document.getElementById('bonnie-reader');
+  if (existing) { existing.remove(); document.documentElement.style.overflow = ''; return false; }
+  const candidates = [...document.querySelectorAll('article, main, [role="main"], .post, .article, .content, #content, body')];
+  const score = (el) => [...el.querySelectorAll('p')].reduce((n, p) => n + p.innerText.length, 0);
+  const best = candidates.sort((a, b) => score(b) - score(a))[0];
+  if (!best) return false;
+  const host = document.createElement('div');
+  host.id = 'bonnie-reader';
+  const root = host.attachShadow({ mode: 'closed' });
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const style = document.createElement('style');
+  style.textContent = ':host{all:initial;position:fixed;inset:0;z-index:2147483647;overflow:auto;background:' + (dark ? '#1c1c1e' : '#fbfaf7') + ';color:' + (dark ? '#e8e8ea' : '#1d1d1f') + ';font:19px/1.7 Georgia,Cambria,serif}' +
+    'main{max-width:680px;margin:0 auto;padding:64px 28px 120px}h1{font:650 34px/1.2 system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 28px}' +
+    'h2,h3{font-family:system-ui,sans-serif;line-height:1.3;margin:1.6em 0 .5em}img,video,figure{max-width:100%;height:auto;border-radius:8px}' +
+    'a{color:inherit}pre,code{font:14px/1.5 ui-monospace,Consolas,monospace}pre{overflow:auto;padding:14px;border-radius:8px;background:rgba(127,127,127,.14)}blockquote{margin:1em 0;padding-left:18px;border-left:3px solid rgba(127,127,127,.4)}';
+  const main = document.createElement('main');
+  const title = document.createElement('h1');
+  title.textContent = document.title;
+  const clone = best.cloneNode(true);
+  clone.querySelectorAll('script,style,nav,aside,footer,header,form,iframe,button,[aria-hidden="true"],.ad,.ads,.advert,.share,.social,.comments').forEach((n) => n.remove());
+  clone.querySelectorAll('*').forEach((n) => { n.removeAttribute('style'); n.removeAttribute('class'); });
+  main.append(title, clone);
+  root.append(style, main);
+  document.documentElement.append(host);
+  document.documentElement.style.overflow = 'hidden';
+  return true;
+})()`;
+
+const PIP_SCRIPT = `(() => {
+  if (document.pictureInPictureElement) return document.exitPictureInPicture();
+  const videos = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0);
+  const video = videos.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (video) { video.disablePictureInPicture = false; return video.requestPictureInPicture(); }
+})()`;
 const MAX_CLOSED = 25;
 
 export class BrowserWindowController {
@@ -275,6 +316,10 @@ export class BrowserWindowController {
 
   ownsWebContents(contents: WebContents): boolean {
     return this.ui.webContents === contents || this.tabs.some((t) => t.view?.webContents === contents);
+  }
+
+  ownsWebContentsId(id: number): boolean {
+    return this.tabs.some((t) => t.view?.webContents.id === id);
   }
 
   sendToInternalPages(event: { type: string; [key: string]: unknown }): void {
@@ -660,7 +705,89 @@ export class BrowserWindowController {
       }
       case 'open-internal':
         return this.openInternal(command.page);
+      case 'sidebar-data':
+        return this.sidebarData(command.panel);
+      case 'favorites':
+        return this.sidebarData('bookmarks')[0]?.children?.filter((item) => item.url) ?? [];
+      case 'reading-add': {
+        const tab = this.active();
+        if (tab && /^https?:/.test(tab.url)) this.ctx.profileData.store.bookmarks.addToReadingList({ url: tab.url, title: tab.title });
+        this.ctx.broadcastPages({ type: 'data-changed' });
+        return this.send({ type: 'toast', message: 'Added to Reading List' });
+      }
+      case 'reading-toggle':
+        this.ctx.profileData.store.bookmarks.setRead(command.id, command.read);
+        return this.ctx.broadcastPages({ type: 'data-changed' });
+      case 'reader':
+        return wc?.executeJavaScript(READER_SCRIPT, true).catch(() => undefined);
+      case 'pip':
+        return wc?.executeJavaScript(PIP_SCRIPT, true).catch(() => undefined);
+      case 'share':
+        return this.shareMenu(command.x, command.y);
     }
+  }
+
+  private sidebarData(panel: SidebarPanel): SidebarItem[] {
+    const { store } = this.ctx.profileData;
+    const tree = (parentId: string): SidebarItem[] =>
+      store.bookmarks.children(parentId).map((node) => ({
+        id: node.id,
+        title: node.title || node.url || '',
+        ...(node.url ? { url: node.url } : { children: tree(node.id) }),
+      }));
+    if (panel === 'bookmarks') {
+      return [
+        { id: 'bar', title: 'Favorites', children: tree('bar') },
+        { id: 'other', title: 'Other Bookmarks', children: tree('other') },
+      ];
+    }
+    if (panel === 'reading-list') {
+      return store.bookmarks.readingList().map((node) => ({ id: node.id, title: node.title || node.url || '', url: node.url ?? '', read: node.read }));
+    }
+    if (panel === 'history') {
+      const seen = new Set<string>();
+      return store.history
+        .recent(150)
+        .filter((visit) => !seen.has(visit.url) && seen.add(visit.url))
+        .slice(0, 80)
+        .map((visit) => ({
+          id: String(visit.id),
+          title: visit.title || visit.url,
+          url: visit.url,
+          detail: new Date(visit.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+        }));
+    }
+    return [];
+  }
+
+  private shareMenu(x: number, y: number): void {
+    const tab = this.active();
+    const wc = tab?.view?.webContents;
+    if (!tab || !wc) return;
+    const shareable = /^https?:/.test(tab.url);
+    Menu.buildFromTemplate([
+      { label: 'Copy Link', enabled: shareable, click: () => clipboard.writeText(tab.url) },
+      {
+        label: 'Email Link',
+        enabled: shareable,
+        click: () => void shell.openExternal(`mailto:?subject=${encodeURIComponent(tab.title)}&body=${encodeURIComponent(tab.url)}`),
+      },
+      { label: 'Add to Reading List', enabled: shareable, click: () => void this.handle({ type: 'reading-add' }) },
+      { type: 'separator' },
+      { label: 'Show Reader', enabled: shareable, click: () => void this.handle({ type: 'reader' }) },
+      { label: 'Picture in Picture', enabled: shareable, click: () => void this.handle({ type: 'pip' }) },
+      { type: 'separator' },
+      {
+        label: 'Save as PDF…',
+        click: () => {
+          void (async () => {
+            const picked = await dialog.showSaveDialog(this.win, { defaultPath: `.pdf` });
+            if (picked.filePath) writeFileSync(picked.filePath, await wc.printToPDF({ printBackground: true }));
+          })();
+        },
+      },
+      { label: 'Open in Default System Browser', enabled: shareable, click: () => void shell.openExternal(tab.url) },
+    ]).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
   }
 
   // ------------------------------------------------------------ shortcuts
@@ -710,6 +837,10 @@ export class BrowserWindowController {
           return run(() => this.send({ type: 'show-overview' }));
         case 'delete':
           return run(() => this.openInternal('history'));
+        case 'd':
+          return run(() => this.handle({ type: 'reading-add' }));
+        case 'p':
+          return run(() => this.handle({ type: 'pip' }));
         default:
           return false;
       }

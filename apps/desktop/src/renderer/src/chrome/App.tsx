@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
-import type { BonnieUiApi, SidebarPanel, Suggestion, TabState, UiCommand, WindowState } from '../../../shared/types';
+import type { BonnieUiApi, SidebarItem, SidebarPanel, Suggestion, TabState, UiCommand, WindowState } from '../../../shared/types';
 import { Icon, type IconName } from '../icons';
 
 declare global {
@@ -362,22 +362,104 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
             </button>
           </>
         )}
-        {panel !== 'tabs' && <SidebarFrame panel={panel} />}
+        {panel === 'agent' && <AgentPanel />}
+        {panel !== 'tabs' && panel !== 'agent' && <SidebarData panel={panel} refreshKey={`::`} />}
       </div>
     </aside>
   );
 }
 
-/** Data-backed sidebar panels are provided by the side panel module once it is attached. */
-function SidebarFrame({ panel }: { panel: SidebarPanel }): JSX.Element {
-  const target = panel === 'agent' ? 'dashboard' : panel === 'reading-list' ? 'bookmarks' : panel;
-  const label = PANELS.find((p) => p.id === panel)?.label ?? '';
+function SideItems({ items, panel, depth = 0 }: { items: SidebarItem[]; panel: SidebarPanel; depth?: number }): JSX.Element {
   return (
-    <div className="side-empty">
-      <div className="side-heading">{label}</div>
-      <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page: target as 'history' | 'bookmarks' | 'dashboard' })}>
-        <Icon name="external" size={13} /> Open {label}
+    <>
+      {items.map((item) =>
+        item.url ? (
+          <div
+            key={item.id}
+            className={`side-row${item.read ? ' is-read' : ''}`}
+            style={{ marginLeft: depth * 12 }}
+            title={item.url}
+            onClick={(e) => {
+              if (e.ctrlKey || e.metaKey) void cmd({ type: 'tab-new', url: item.url, background: true });
+              else void cmd({ type: 'navigate', input: item.url! });
+              if (panel === 'reading-list' && !item.read) void cmd({ type: 'reading-toggle', id: item.id, read: true });
+            }}
+            onAuxClick={() => void cmd({ type: 'tab-new', url: item.url, background: true })}
+          >
+            <span className="favicon favicon-fallback">
+              <Icon name={panel === 'history' ? 'history' : panel === 'reading-list' ? 'glasses' : 'globe'} size={13} />
+            </span>
+            <span className="side-row-title">{item.title}</span>
+            {item.detail && <span className="side-row-detail">{item.detail}</span>}
+          </div>
+        ) : (
+          <div key={item.id}>
+            <div className="side-heading" style={{ marginLeft: depth * 12 }}>
+              {item.title}
+            </div>
+            {item.children && item.children.length > 0 ? (
+              <SideItems items={item.children} panel={panel} depth={depth + 1} />
+            ) : (
+              <div className="side-hint">Nothing here yet.</div>
+            )}
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
+function SidebarData({ panel, refreshKey }: { panel: SidebarPanel; refreshKey: string }): JSX.Element {
+  const [items, setItems] = useState<SidebarItem[] | null>(null);
+  useEffect(() => {
+    void cmd<SidebarItem[]>({ type: 'sidebar-data', panel }).then(setItems);
+  }, [panel, refreshKey]);
+  const label = PANELS.find((p) => p.id === panel)?.label ?? '';
+  const page = panel === 'history' ? 'history' : 'bookmarks';
+  return (
+    <>
+      {panel !== 'bookmarks' && <div className="side-heading">{label}</div>}
+      {items && items.length === 0 && (
+        <div className="side-hint">{panel === 'reading-list' ? 'Press Ctrl+Shift+D to save a page for later.' : 'Nothing here yet.'}</div>
+      )}
+      {items && <SideItems items={items} panel={panel} />}
+      {panel === 'reading-list' && (
+        <button className="side-action" onClick={() => void cmd({ type: 'reading-add' })}>
+          <Icon name="plus" size={13} /> Add Current Page
+        </button>
+      )}
+      <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page })}>
+        <Icon name="external" size={13} /> Show All {label}
       </button>
+    </>
+  );
+}
+
+function AgentPanel(): JSX.Element {
+  return (
+    <>
+      <div className="side-heading">Agent</div>
+      <div className="side-hint">Sessions your agents run appear in the dashboard, where you can watch them live and take control.</div>
+      <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page: 'dashboard' })}>
+        <Icon name="external" size={13} /> Open Agent Dashboard
+      </button>
+    </>
+  );
+}
+
+function FavoritesBar({ refreshKey }: { refreshKey: string }): JSX.Element | null {
+  const [items, setItems] = useState<SidebarItem[]>([]);
+  useEffect(() => {
+    void cmd<SidebarItem[]>({ type: 'favorites' }).then(setItems);
+  }, [refreshKey]);
+  if (items.length === 0) return <div className="favbar favbar-empty">Bookmark a page with Ctrl+D to see it here.</div>;
+  return (
+    <div className="favbar">
+      {items.slice(0, 24).map((item) => (
+        <button key={item.id} className="favbar-item" title={item.url} onClick={() => void cmd({ type: 'navigate', input: item.url! })} onAuxClick={() => void cmd({ type: 'tab-new', url: item.url, background: true })}>
+          {item.title}
+        </button>
+      ))}
     </div>
   );
 }
@@ -469,6 +551,7 @@ export function App(): JSX.Element | null {
   const [findResult, setFindResult] = useState({ active: 0, matches: 0 });
   const [overview, setOverview] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const [toast, setToast] = useState('');
   const slotRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<WindowState | null>(null);
   stateRef.current = state;
@@ -495,6 +578,10 @@ export function App(): JSX.Element | null {
           setOverview((v) => !v);
           break;
         case 'toast':
+          if (event.message) {
+            setToast(event.message);
+            setTimeout(() => setToast(''), 2600);
+          }
           break;
       }
     });
@@ -579,6 +666,15 @@ export function App(): JSX.Element | null {
               disabled={!active.displayUrl}
               onClick={() => void cmd({ type: 'bookmark-toggle' })}
             />
+            <IconButton
+              icon="share"
+              title="Share"
+              disabled={!active.displayUrl}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                void cmd({ type: 'share', x: r.left, y: r.bottom + 4 });
+              }}
+            />
             <IconButton icon="plus" title="New tab" onClick={() => void cmd({ type: 'tab-new' })} />
             <IconButton icon="overview" title="Tab overview" active={overview} onClick={() => setOverview((v) => !v)} />
             <IconButton
@@ -593,6 +689,7 @@ export function App(): JSX.Element | null {
           {!macControls && <WindowControls state={state} />}
         </div>
         {!compact && state.tabs.length > 1 && <div className="toolbar-row toolbar-tabs">{tabStrip}</div>}
+        {state.settings.showBookmarksBar && <FavoritesBar refreshKey={`:`} />}
       </header>
       {findOpen && (
         <FindBar
@@ -608,6 +705,7 @@ export function App(): JSX.Element | null {
         <div className="content-slot" ref={slotRef} />
       </div>
       {overview && <Overview state={state} onClose={() => setOverview(false)} />}
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

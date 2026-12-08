@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "module": "ESNext", "lib": ["ES2023", "DOM"], "moduleResolution": "Bundler", "types": ["node", "electron-vite/node"], "noEmit": true, "composite": false },
+  "compilerOptions": { "module": "ESNext", "lib": ["ES2023", "DOM", "DOM.Iterable"], "moduleResolution": "Bundler", "types": ["node", "electron-vite/node"], "noEmit": true, "composite": false },
   "include": ["src/main", "src/preload", "src/shared", "electron.vite.config.ts"]
 }

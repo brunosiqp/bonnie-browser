@@ -120,7 +120,23 @@ export type UiCommand =
   | { type: 'tab-context-menu'; id: string }
   | { type: 'app-menu'; x: number; y: number }
   | { type: 'thumbnails' }
-  | { type: 'open-internal'; page: InternalPage };
+  | { type: 'open-internal'; page: InternalPage }
+  | { type: 'sidebar-data'; panel: SidebarPanel }
+  | { type: 'favorites' }
+  | { type: 'reading-add' }
+  | { type: 'reading-toggle'; id: string; read: boolean }
+  | { type: 'reader' }
+  | { type: 'pip' }
+  | { type: 'share'; x: number; y: number };
+
+export interface SidebarItem {
+  id: string;
+  title: string;
+  url?: string;
+  detail?: string;
+  read?: boolean;
+  children?: SidebarItem[];
+}
 
 export type InternalPage =
   | 'newtab'

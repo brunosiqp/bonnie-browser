@@ -768,3 +768,70 @@ button:focus-visible {
   box-shadow: none;
   color: var(--text-2);
 }
+
+/* ------------------------------------------------- favorites bar, toast */
+
+.favbar {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px 6px;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.favbar-empty {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.favbar-item {
+  flex: none;
+  max-width: 160px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.favbar-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-hint {
+  padding: 4px 8px 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.side-row-detail {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-row.is-read {
+  opacity: 0.55;
+}
+
+.toast {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--popover);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  animation: pop 0.16s var(--ease);
+}
