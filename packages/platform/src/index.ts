@@ -89,5 +89,35 @@ export {
   type VideoEncoder,
 } from './recording/encoder.js';
 
+// Resources
+export { Resources, type ResourcesOptions } from './resources/resources.js';
+export { EventBus, KNOWN_EVENT_TYPES, type PlatformEvent } from './resources/event-bus.js';
+export {
+  DEFAULT_WEBHOOK_RETRY_DELAYS_MS,
+  WEBHOOK_SIGNATURE_HEADER,
+  WebhookReplayGuard,
+  WebhookService,
+  signWebhookBody,
+  verifyWebhookSignature,
+  type WebhookDeliveryRecord,
+  type WebhookOptions,
+  type WebhookRecord,
+} from './resources/webhooks.js';
+export { SsrfError, checkTargetUrl, classifyAddress, type TargetPolicy } from './resources/ssrf.js';
+export { BatchService, type BatchOptions, type BatchRecord } from './resources/batches.js';
+export { VolumeService, type VolumeOptions, type VolumeRecord } from './resources/volumes.js';
+export { SessionFileService, type SessionFileOptions } from './resources/session-files.js';
+export { ExtensionService, type ExtensionOptions, type ExtensionRecord } from './resources/extensions.js';
+export { CertificateService, type CertificateOptions, type CertificateRecord } from './resources/certificates.js';
+export { IntegrationService, type IntegrationRecord } from './resources/integrations.js';
+export { AgentAccessService, type AgentAccessOptions, type AgentAccessRecord } from './resources/agent-access.js';
+export { CaptchaWatch, challengeResolvedSignal, type PendingChallenge } from './resources/captcha.js';
+export {
+  KEY_DIRECTORY_PATH,
+  WebBotAuth,
+  verifyRequestSignature,
+  type WebBotAuthOptions,
+} from './resources/web-bot-auth.js';
+
 // Tools
 export { htmlToMarkdown } from './tools/markdown.js';

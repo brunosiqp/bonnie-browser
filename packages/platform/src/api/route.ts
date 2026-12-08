@@ -19,6 +19,7 @@ export interface ApiContext {
   gateway: CdpGateway;
   liveView: LiveView;
   recordings: RecordingService;
+  resources: import('../resources/resources.js').Resources;
   version: string;
   /** All registered routes, for the OpenAPI document. */
   routes: RouteDefinition[];

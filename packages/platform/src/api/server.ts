@@ -13,6 +13,7 @@ import { recordingRoutes } from './routes/recordings.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { systemRoutes } from './routes/system.js';
 import { toolRoutes } from './routes/tools.js';
+import { registerResourcePlugins, resourceRoutes } from '../resources/routes.js';
 
 export interface ApiServerOptions {
   originPolicy: OriginPolicy;
@@ -37,6 +38,7 @@ export function allRoutes(): RouteDefinition[] {
     ...recordingRoutes(),
     ...toolRoutes(),
     ...profileRoutes(),
+    ...resourceRoutes(),
   ];
 }
 
@@ -96,6 +98,7 @@ export function buildApiServer(context: ApiContext, options: ApiServerOptions): 
   };
   app.addContentTypeParser('application/json', { parseAs: 'string' }, parseJson);
   app.addContentTypeParser('*', { parseAs: 'string' }, parseJson);
+  registerResourcePlugins(app, context);
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
