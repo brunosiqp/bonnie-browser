@@ -44,6 +44,11 @@ export interface ManagedSession {
 
 /** Lifecycle hooks. Each one is awaited; a failing hook never blocks the session. */
 export interface SessionHooks {
+  /**
+   * Runs right before the driver is launched. May append switches to
+   * `launch.extraArgs`. Unlike the other hooks, an error thrown here aborts the launch.
+   */
+  onLaunching?(session: ManagedSession, launch: { extraArgs: string[] }): void | Promise<void>;
   /** The browser is up and the controller is attached; the session is not yet ready. */
   onConfiguring?(session: ManagedSession): void | Promise<void>;
   onReady?(session: ManagedSession): void | Promise<void>;
@@ -291,8 +296,11 @@ export class SessionEngine {
       if (session.settings.profileName) {
         await this.profiles.restoreInto(session.settings.profileName, session.userDataDir);
       }
+      const launch = { extraArgs: [] as string[] };
+      for (const hooks of this.hooks) await hooks.onLaunching?.(session, launch);
       this.assertNotCancelled(session);
       const driverSession = await driver.launch({
+        extraArgs: launch.extraArgs,
         sessionId: session.id,
         workDir: session.workDir,
         userDataDir: session.userDataDir,
