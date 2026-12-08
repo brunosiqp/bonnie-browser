@@ -3,6 +3,12 @@ import type { SiteLink, StartPageData, StartPageSections, Wallpaper } from '../.
 import { Icon } from '../icons';
 import { call, hostOf, subscribe, tileColor } from './api';
 
+/** Local addresses all share one host, so their tiles are told apart by the page title instead. */
+function tileKey(link: { url: string; title?: string }): string {
+  const host = hostOf(link.url);
+  return /^(localhost|[\d.]+|\[.*\])(:\d+)?$/.test(host) && link.title ? link.title : host;
+}
+
 const WALLPAPERS: { id: Wallpaper; label: string }[] = [
   { id: 'none', label: 'None' },
   { id: 'aurora', label: 'Aurora' },
@@ -22,8 +28,8 @@ function Tile({ link }: { link: SiteLink }): JSX.Element {
   const host = hostOf(link.url);
   return (
     <a className="tile" href={link.url} title={link.title || host}>
-      <span className="tile-icon" style={{ background: tileColor(host) }}>
-        {(host[0] ?? '?').toUpperCase()}
+      <span className="tile-icon" style={{ background: tileColor(tileKey(link)) }}>
+        {(tileKey(link)[0] ?? '?').toUpperCase()}
       </span>
       <span className="tile-label">{link.title || host}</span>
     </a>
@@ -109,8 +115,8 @@ export function NewTab(): JSX.Element | null {
           <div className="reading">
             {data.readingList.slice(0, 6).map((item) => (
               <a key={item.id} className={`start-card reading-item${item.read ? ' is-read' : ''}`} href={item.url}>
-                <span className="tile-icon" style={{ background: tileColor(hostOf(item.url)) }}>
-                  {(hostOf(item.url)[0] ?? '?').toUpperCase()}
+                <span className="tile-icon" style={{ background: tileColor(tileKey(item)) }}>
+                  {(tileKey(item)[0] ?? '?').toUpperCase()}
                 </span>
                 <span>
                   <strong>{item.title || hostOf(item.url)}</strong>

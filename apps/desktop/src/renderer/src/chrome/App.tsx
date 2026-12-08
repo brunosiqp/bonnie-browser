@@ -262,7 +262,7 @@ function TabPill({ tab, active, compact }: { tab: TabState; active: boolean; com
         </button>
       )}
       <Favicon tab={tab} />
-      {!tab.pinned && <span className="tab-title">{compact ? hostOf(tab.displayUrl) || tab.title || 'Start Page' : tab.title || 'Start Page'}</span>}
+      {!tab.pinned && <span className="tab-title">{(tab.title && !/^[a-z]+:\/\//i.test(tab.title) ? tab.title : hostOf(tab.displayUrl)) || 'Start Page'}</span>}
       {(tab.audible || tab.muted) && (
         <button
           className="tab-audio"
