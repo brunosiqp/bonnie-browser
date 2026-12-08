@@ -1,4 +1,4 @@
-import { SecretScope, replaceAllLiteral, secretPlaceholder } from './secrets.js';
+import { type SecretScope, replaceAllLiteral, secretPlaceholder } from './secrets.js';
 
 export const REDACTED = '[REDACTED]';
 

@@ -712,7 +712,10 @@ export class BrowserWindowController {
         return this.zoom(command.delta);
       case 'window':
         if (command.action === 'minimize') this.win.minimize();
-        else if (command.action === 'maximize') this.win.isMaximized() ? this.win.unmaximize() : this.win.maximize();
+        else if (command.action === 'maximize') {
+          if (this.win.isMaximized()) this.win.unmaximize();
+          else this.win.maximize();
+        }
         else if (command.action === 'fullscreen') this.win.setFullScreen(!this.win.isFullScreen());
         else this.win.close();
         return;

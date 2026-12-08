@@ -600,6 +600,7 @@ export function App(): JSX.Element | null {
   }, [state?.theme, state?.settings.accent, state]);
 
   const fullscreen = state?.fullscreen ?? false;
+  const hasState = state !== null;
   useLayoutEffect(() => {
     const slot = slotRef.current;
     if (!slot) return;
@@ -611,7 +612,7 @@ export function App(): JSX.Element | null {
     const observer = new ResizeObserver(report);
     observer.observe(slot);
     return () => observer.disconnect();
-  }, [fullscreen, state?.settings.sidebarOpen, state?.settings.toolbarLayout, state?.settings.showBookmarksBar, findOpen, state === null, state?.tabs.length]);
+  }, [fullscreen, state?.settings.sidebarOpen, state?.settings.toolbarLayout, state?.settings.showBookmarksBar, findOpen, hasState, state?.tabs.length]);
 
   if (!state) return null;
   const active = state.tabs.find((t) => t.id === state.activeTabId) ?? state.tabs[0];
