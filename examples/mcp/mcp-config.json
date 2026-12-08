@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "bonnie-browser": {
+      "command": "bonnie",
+      "args": ["mcp", "browser", "--headless"],
+      "env": {
+        "BONNIE_API_URL": "http://127.0.0.1:4780",
+        "BONNIE_API_KEY": "<your API key>"
+      }
+    },
+    "bonnie-platform": {
+      "command": "bonnie",
+      "args": ["mcp", "platform"],
+      "env": {
+        "BONNIE_API_URL": "http://127.0.0.1:4780",
+        "BONNIE_API_KEY": "<your API key>"
+      }
+    },
+    "bonnie-docs": {
+      "command": "bonnie",
+      "args": ["mcp", "docs", "--docs", "./docs"],
+      "env": {
+        "BONNIE_API_URL": "http://127.0.0.1:4780",
+        "BONNIE_API_KEY": "<your API key>"
+      }
+    }
+  }
+}
