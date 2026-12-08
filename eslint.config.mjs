@@ -23,6 +23,7 @@ export default tseslint.config(
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-irregular-whitespace': ['error', { skipStrings: true, skipTemplates: true, skipComments: true }],
       'no-console': 'off',
+      'preserve-caught-error': 'off',
     },
   },
   {
