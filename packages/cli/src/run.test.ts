@@ -333,8 +333,33 @@ describe('serve', () => {
     expect(result.out).not.toContain('the-key');
   });
 
-  it('prints the key only when asked', async () => {
-    const result = await bonnie(['serve', '--data-dir', 'd', '--show-key', '--json'], {
+  it('takes container settings from the environment', async () => {
+    let options: ServeOptions | undefined;
+    const result = await bonnie(['serve', '--data-dir', 'd'], {
+      env: {
+        BONNIE_HOST: '0.0.0.0',
+        BONNIE_PORT: '4780',
+        BONNIE_ALLOWED_HOSTS: 'bonnie, agents.internal',
+        BONNIE_CHROMIUM_ARGS: '--no-sandbox --disable-dev-shm-usage',
+        BONNIE_HEADLESS: '1',
+      },
+      createPlatform: async (received) => {
+        options = received;
+        return { url: 'http://0.0.0.0:4780', apiKey: 'k', start: async () => undefined, stop: async () => undefined };
+      },
+    });
+    expect(result.code).toBe(0);
+    expect(options).toEqual({
+      dataDir: path.resolve('d'),
+      port: 4780,
+      host: '0.0.0.0',
+      allowedHosts: ['bonnie', 'agents.internal'],
+      chromium: { extraArgs: ['--no-sandbox', '--disable-dev-shm-usage'] },
+      sessionDefaults: { headless: true },
+    });
+  });
+
+  it('prints the key only when asked', async () => {    const result = await bonnie(['serve', '--data-dir', 'd', '--show-key', '--json'], {
       createPlatform: async () => ({ url: 'http://127.0.0.1:5555', apiKey: 'the-key', start: async () => undefined, stop: async () => undefined }),
     });
     expect(JSON.parse(result.out)).toMatchObject({ url: 'http://127.0.0.1:5555', api_key: 'the-key' });

@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/out
+.git
+.github
+.work
+release
+docs
+assets
+*.md

@@ -65,6 +65,11 @@ export interface ServeOptions {
   dataDir: string;
   port?: number;
   host?: string;
+  /** Host names accepted besides the loopback ones, for a platform reached through a name. */
+  allowedHosts?: string[];
+  allowedOrigins?: string[];
+  chromium?: { extraArgs?: string[] };
+  sessionDefaults?: { headless?: boolean };
 }
 
 export interface CliIO {
@@ -425,7 +430,25 @@ const GROUPS: Record<string, { commands: Record<string, Command>; feature: strin
 
 async function serve(flags: Flags, io: CliIO, json: boolean): Promise<void> {
   const dataDir = path.resolve(flags['data-dir'] ?? io.env['BONNIE_DATA_DIR'] ?? path.join(os.homedir(), '.bonnie', 'platform'));
-  const platform = await io.createPlatform(compact({ dataDir, port: number(flags, 'port'), host: flags.host }));
+  // Settings a container or service file provides through the environment.
+  const list = (name: string, separator: RegExp): string[] | undefined => {
+    const items = (io.env[name] ?? '').split(separator).map((item) => item.trim()).filter(Boolean);
+    return items.length > 0 ? items : undefined;
+  };
+  const envPort = io.env['BONNIE_PORT'];
+  if (flags.port === undefined && envPort !== undefined && !/^\d{1,5}$/.test(envPort)) throw new UsageError(`BONNIE_PORT must be a number, got "${envPort}".`);
+  const chromiumArgs = list('BONNIE_CHROMIUM_ARGS', /\s+/);
+  const platform = await io.createPlatform(
+    compact({
+      dataDir,
+      port: number(flags, 'port') ?? (envPort === undefined ? undefined : Number(envPort)),
+      host: flags.host ?? (io.env['BONNIE_HOST'] || undefined),
+      allowedHosts: list('BONNIE_ALLOWED_HOSTS', /,/),
+      allowedOrigins: list('BONNIE_ALLOWED_ORIGINS', /,/),
+      chromium: chromiumArgs ? { extraArgs: chromiumArgs } : undefined,
+      sessionDefaults: /^(1|true)$/i.test(io.env['BONNIE_HEADLESS'] ?? '') ? { headless: true } : undefined,
+    }),
+  );
   await platform.start();
   const keyFile = path.join(dataDir, 'api-key');
   if (json) {

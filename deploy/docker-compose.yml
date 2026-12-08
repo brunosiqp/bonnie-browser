@@ -1,0 +1,34 @@
+# Server mode on one machine. From this directory:
+#   cp .env.example .env && docker compose up -d --build
+#   docker compose exec bonnie cat /data/api-key
+name: bonnie
+
+services:
+  bonnie:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: bonnie-platform:local
+    restart: unless-stopped
+    init: true
+    # Published on the loopback interface only. Put a TLS-terminating proxy in front to reach it
+    # from other machines, and add its public name to BONNIE_ALLOWED_HOSTS.
+    ports:
+      - "127.0.0.1:${BONNIE_PUBLISH_PORT:-4780}:4780"
+    environment:
+      BONNIE_ALLOWED_HOSTS: ${BONNIE_ALLOWED_HOSTS:-bonnie}
+      BONNIE_ALLOWED_ORIGINS: ${BONNIE_ALLOWED_ORIGINS:-}
+    volumes:
+      - bonnie-data:/data
+    shm_size: 1gb
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: ${BONNIE_MEMORY_LIMIT:-4g}
+
+volumes:
+  bonnie-data:

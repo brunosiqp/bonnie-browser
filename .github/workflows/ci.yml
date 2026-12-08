@@ -55,3 +55,19 @@ jobs:
             release/*.yml
             release/*.blockmap
           if-no-files-found: error
+
+  server:
+    name: Server mode image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cp deploy/.env.example deploy/.env
+      - run: docker compose -f deploy/docker-compose.yml up -d --build
+      - run: sh deploy/smoke.sh
+      - if: failure()
+        run: docker compose -f deploy/docker-compose.yml logs
+      - if: always()
+        run: docker compose -f deploy/docker-compose.yml down -v
