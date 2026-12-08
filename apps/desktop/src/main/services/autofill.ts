@@ -13,15 +13,22 @@ function frameOrigin(frame: WebFrameMain | null): string | null {
 
 /**
  * Password autofill and save prompts. Credentials are released only to the top frame
- * whose origin matches the saved entry; private windows never save.
+ * whose origin matches the saved entry, in a personal window; private windows never save
+ * and agent sessions neither read nor save.
  */
-export function registerAutofill(store: BrowserStore, isPrivate: (webContentsId: number) => boolean, log: (message: string) => void): void {
+export function registerAutofill(
+  store: BrowserStore,
+  isPrivate: (webContentsId: number) => boolean,
+  /** True for anything that is not a tab of a personal window, such as an agent session. */
+  isForeign: (webContentsId: number) => boolean,
+  log: (message: string) => void,
+): void {
   const neverSave = new Set<string>();
   const asking = new Set<string>();
 
   ipcMain.handle('bonnie:autofill-query', async (event) => {
     const origin = frameOrigin(event.senderFrame);
-    if (!origin) return null;
+    if (!origin || isForeign(event.sender.id)) return null;
     const [entry] = store.passwords.findForOrigin(origin);
     if (!entry) return null;
     const password = await store.passwords.reveal(entry.id);
@@ -33,7 +40,7 @@ export function registerAutofill(store: BrowserStore, isPrivate: (webContentsId:
     const input = payload as { username?: unknown; password?: unknown } | null;
     if (!origin || !input || typeof input.password !== 'string' || typeof input.username !== 'string') return;
     if (!input.password || input.password.length > 1024 || input.username.length > 512) return;
-    if (isPrivate(event.sender.id) || neverSave.has(origin) || asking.has(origin)) return;
+    if (isPrivate(event.sender.id) || isForeign(event.sender.id) || neverSave.has(origin) || asking.has(origin)) return;
     const { username, password } = input as { username: string; password: string };
     void (async () => {
       const existing = store.passwords.findForOrigin(origin).find((entry) => entry.username === username);

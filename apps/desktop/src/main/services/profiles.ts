@@ -45,7 +45,10 @@ function directoryOf(id: string): string {
  */
 export function selectProfileFromArgv(argv: string[]): void {
   root = app.getPath('userData');
-  const wanted = argv.find((arg) => arg.startsWith('--profile='))?.slice('--profile='.length);
+  // Switches end at a bare double dash; what follows are addresses to open.
+  const end = argv.indexOf('--');
+  const switches = end === -1 ? argv : argv.slice(0, end);
+  const wanted = switches.find((arg) => arg.startsWith('--profile='))?.slice('--profile='.length);
   if (!wanted || wanted === DEFAULT.id || !VALID_ID.test(wanted)) {
     current = readRegistry()[0] ?? DEFAULT;
     return;

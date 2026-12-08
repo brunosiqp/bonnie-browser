@@ -100,6 +100,60 @@ describe('embedded agent platform', () => {
     }
   });
 
+  test('an agent session cannot reach the browser pages, local files or other targets', async () => {
+    const browser = await chromium.connectOverCDP(created.json.data.cdp_url, { timeout: 15000 });
+    try {
+      const context = browser.contexts()[0];
+      const page = context.pages()[0];
+      for (const url of ['bonnie://passwords/', 'bonnie://dashboard/', 'file:///C:/Windows/win.ini']) {
+        await page.goto(url, { timeout: 5000 }).catch(() => undefined);
+        assert.equal(await page.evaluate(() => typeof window.bonniePage?.call === 'function' && location.protocol === 'bonnie:').catch(() => false), false, url);
+        assert.doesNotMatch(await page.content().catch(() => ''), /\[fonts\]|Passwords/i, url);
+      }
+      // A tab opened on an internal address lands on a blank page instead.
+      await page.goto(`${site.url}/driven`);
+      // Raw protocol client: commands sent through a tab session are filtered.
+      const socket = new WebSocket(created.json.data.cdp_url);
+      await new Promise((resolve, reject) => {
+        socket.onopen = resolve;
+        socket.onerror = reject;
+      });
+      const waiting = new Map();
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id && waiting.has(message.id)) waiting.get(message.id)(message);
+      };
+      let next = 0;
+      const send = (method, params = {}, sessionId) =>
+        new Promise((resolve) => {
+          const id = ++next;
+          waiting.set(id, resolve);
+          socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+        });
+      const targets = await send('Target.getTargets');
+      const targetId = targets.result.targetInfos[0].targetId;
+      const attached = await send('Target.attachToTarget', { targetId, flatten: true });
+      const tab = attached.result.sessionId;
+      assert.ok(tab, 'attached to the tab');
+      assert.ok((await send('Runtime.evaluate', { expression: '1 + 1' }, tab)).result, 'ordinary commands still work');
+      for (const [method, params] of [
+        ['Target.getTargets', {}],
+        ['Target.attachToTarget', { targetId: 'x', flatten: true }],
+        ['Page.navigate', { url: 'bonnie://passwords/' }],
+        ['SystemInfo.getInfo', {}],
+      ]) {
+        const answer = await send(method, params, tab);
+        assert.match(answer.error?.message ?? '', /not available/, method);
+      }
+      socket.close();
+      // Even with a script in the page, the privileged bridge refuses an agent window.
+      const bridge = await page.evaluate(() => (window.bonniePage ? window.bonniePage.call('platform.info').then(() => 'allowed', () => 'refused') : 'absent'));
+      assert.notEqual(bridge, 'allowed');
+    } finally {
+      await browser.close();
+    }
+  });
+
   test('the dashboard lists the running session', async () => {
     await app.cmd({ type: 'open-internal', page: 'dashboard' });
     const page = await app.pageByUrl((url) => url.startsWith('bonnie://dashboard'));

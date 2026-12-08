@@ -2,6 +2,7 @@ import {
   BaseWindow,
   Menu,
   WebContentsView,
+  app,
   clipboard,
   dialog,
   nativeTheme,
@@ -162,7 +163,7 @@ export class BrowserWindowController {
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
     this.layout();
-    const devServer = process.env['ELECTRON_RENDERER_URL'];
+    const devServer = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
     if (devServer) void this.ui.webContents.loadURL(`${devServer}/index.html`);
     else void this.ui.webContents.loadFile(join(__dirname, '../renderer/index.html'));
     this.ui.webContents.on('before-input-event', (event, input) => {
@@ -400,7 +401,8 @@ export class BrowserWindowController {
     wc.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
         tab.favicon = null;
-        tab.url = details.url;
+        // A page must not put an address it has not reached into the address bar.
+        if (!details.initiator) tab.url = details.url;
         this.pushState();
       }
     });
@@ -432,6 +434,11 @@ export class BrowserWindowController {
     });
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       if (isMainFrame && code !== -3) {
+        if (this.agentId) {
+          tab.loading = false;
+          this.pushState();
+          return;
+        }
         const insecure = this.ctx.network.wasUpgraded(url);
         if (insecure) {
           void wc.loadURL(internalUrl('about', `?insecure=${encodeURIComponent(insecure)}`));
@@ -475,7 +482,9 @@ export class BrowserWindowController {
     input: string,
     opts: { background?: boolean; pinned?: boolean; groupId?: string | null; after?: string; title?: string; lazy?: boolean } = {},
   ): string {
-    const url = input === NEWTAB_URL ? input : resolveInput(input, this.ctx.settings().searchEngine);
+    let url = input === NEWTAB_URL ? input : resolveInput(input, this.ctx.settings().searchEngine);
+    // Agent sessions stay on the web: no browser pages, no local files.
+    if (this.agentId && /^(bonnie|file|view-source|chrome-extension):/i.test(url)) url = 'about:blank';
     const tab: Tab = {
       id: randomUUID(),
       view: null,

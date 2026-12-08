@@ -258,6 +258,32 @@ class TabSession implements DriverSession {
   }
 }
 
+/**
+ * Commands a client may not send through a tab's protocol session. From there the protocol could
+ * otherwise reach other pages of this process (personal tabs, the browser's own interface) or
+ * the machine itself.
+ */
+const TAB_ALLOWED_TARGET_METHODS = new Set(['Target.setAutoAttach', 'Target.detachFromTarget', 'Target.getTargetInfo']);
+const TAB_ALLOWED_BROWSER_METHODS = new Set(['Browser.getVersion']);
+const TAB_BLOCKED_DOMAINS = new Set(['SystemInfo', 'Tethering', 'Cast', 'Extensions', 'PWA', 'DeviceAccess', 'FedCm', 'BackgroundService']);
+const TAB_BLOCKED_METHODS = new Set(['Page.setDownloadBehavior', 'Memory.forciblyPurgeJavaScriptMemory', 'Page.crash', 'Inspector.disable']);
+
+function tabCommandAllowed(method: string, params: Record<string, unknown> | undefined): boolean {
+  const domain = method.slice(0, method.indexOf('.'));
+  if (domain === 'Target') {
+    if (!TAB_ALLOWED_TARGET_METHODS.has(method)) return false;
+    // Asking about another target by id is how a client would look around.
+    return method !== 'Target.getTargetInfo' || params?.['targetId'] === undefined;
+  }
+  if (domain === 'Browser') return TAB_ALLOWED_BROWSER_METHODS.has(method);
+  if (TAB_BLOCKED_DOMAINS.has(domain) || TAB_BLOCKED_METHODS.has(method)) return false;
+  if (method === 'Page.navigate') {
+    const url = typeof params?.['url'] === 'string' ? params['url'] : '';
+    if (/^\s*(file|bonnie|chrome|devtools|view-source|chrome-extension):/i.test(url)) return false;
+  }
+  return true;
+}
+
 /** One protocol client. In page mode (`rootTab` set) messages without a session go to that tab. */
 class Connection implements CdpTransport {
   private readonly messageListeners = new Set<(message: string) => void>();
@@ -327,9 +353,11 @@ class Connection implements CdpTransport {
     const params = envelope.params;
     if (envelope.sessionId) {
       const tabId = this.sessionToTab.get(envelope.sessionId) ?? this.childToTab.get(envelope.sessionId);
-      if (tabId) return this.owner.command(tabId, method, params, envelope.sessionId);
-      throw protocolError(-32001, 'Session with given id not found.');
+      if (!tabId) throw protocolError(-32001, 'Session with given id not found.');
+      if (!tabCommandAllowed(method, params)) throw protocolError(-32601, `'${method}' is not available in an agent session.`);
+      return this.owner.command(tabId, method, params, envelope.sessionId);
     }
+    if (this.rootTab && !tabCommandAllowed(method, params)) throw protocolError(-32601, `'${method}' is not available in an agent session.`);
     if (this.rootTab) return this.owner.command(this.rootTab, method, params, await this.openRoot());
     return this.browserCommand(method, params ?? {});
   }

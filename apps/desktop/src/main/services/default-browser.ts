@@ -20,7 +20,8 @@ export interface RegistryEntry {
  * Settings → Apps → Default apps. Exported as data so the installer and the tests share it.
  */
 export function registryEntries(exe: string): RegistryEntry[] {
-  const command = `"${exe}" "%1"`;
+  // The double dash keeps a crafted address from being read as a switch.
+  const command = `"${exe}" -- "%1"`;
   const icon = `${exe},0`;
   const client = `HKCU\\Software\\Clients\\StartMenuInternet\\${CLIENT_NAME}`;
   const caps = `${client}\\Capabilities`;

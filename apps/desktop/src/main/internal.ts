@@ -1,6 +1,6 @@
-import { net, type Session } from 'electron';
+import { app, net, type Session } from 'electron';
 import { existsSync } from 'node:fs';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { INTERNAL_SCHEME, type InternalPage } from '../shared/types';
 
@@ -48,7 +48,7 @@ export function isKnownInternalPage(host: string): host is InternalPage {
  * build files are read from the renderer output directory.
  */
 export function registerInternalProtocol(session: Session, rendererDir: string): void {
-  const devServer = process.env['ELECTRON_RENDERER_URL'];
+  const devServer = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
   session.protocol.handle(INTERNAL_SCHEME, async (request) => {
     const url = new URL(request.url);
     if (!isKnownInternalPage(url.hostname)) {
@@ -61,7 +61,7 @@ export function registerInternalProtocol(session: Session, rendererDir: string):
     }
     const relative = isDocument ? 'pages.html' : normalize(decodeURIComponent(url.pathname));
     const file = join(rendererDir, relative);
-    if (!file.startsWith(rendererDir) || !existsSync(file)) {
+    if (!file.startsWith(rendererDir + sep) || !existsSync(file)) {
       return new Response('Not found', { status: 404 });
     }
     const response = await net.fetch(pathToFileURL(file).toString());

@@ -131,6 +131,7 @@ export class AppContext {
     registerAutofill(
       this.profileData.store,
       (id) => [...this.windows].some((w) => w.isPrivate && w.ownsWebContentsId(id)),
+      (id) => ![...this.windows].some((w) => w.agentId === null && w.ownsWebContentsId(id)),
       (message) => this.log(message),
     );
     app.on('before-quit', () => {
@@ -197,10 +198,15 @@ export class AppContext {
 
   // ------------------------------------------------------------ sessions
 
-  private prepare(ses: Session, isPrivate: boolean): Session {
+  private prepare(ses: Session, isPrivate: boolean, agent = false): Session {
     if (this.prepared.has(ses)) return ses;
     this.prepared.add(ses);
-    registerInternalProtocol(ses, join(__dirname, '../renderer'));
+    if (agent) {
+      // Agent sessions get neither the browser's own pages nor the local file system.
+      ses.protocol.handle('file', () => new Response('Forbidden', { status: 403 }));
+    } else {
+      registerInternalProtocol(ses, join(__dirname, '../renderer'));
+    }
     // Present as a regular Chromium browser: embedded-shell tokens break some sign-in flows.
     ses.setUserAgent(
       ses
@@ -224,7 +230,7 @@ export class AppContext {
 
   /** Prepares a session owned by something else (an agent session) with the browser's protocol and guards. */
   adoptSession(ses: Session): Session {
-    return this.prepare(ses, true);
+    return this.prepare(ses, true, true);
   }
 
   createPrivateSession(): Session {

@@ -237,7 +237,11 @@ export function registerPageBridge(ctx: AppContext): void {
       const picked = await dialog.showOpenDialog({ title: 'Load Unpacked Extension', properties: ['openDirectory'] });
       return picked.filePaths[0] ? ctx.extensions.loadUnpacked(picked.filePaths[0]) : null;
     },
-    'extensions.remove': ([id]) => ctx.extensions.remove(str(id, 64)),
+    'extensions.remove': ([id]) => {
+      const value = str(id, 64);
+      if (!/^[a-p]{32}$/.test(value)) throw new Error('Unknown extension');
+      return ctx.extensions.remove(value);
+    },
 
     'platform.info': () => ctx.platformInfo(),
     'platform.request': ([method, path, body]) => ctx.platformRequest(str(method, 8), str(path, 2048), body),
@@ -246,6 +250,9 @@ export function registerPageBridge(ctx: AppContext): void {
   ipcMain.handle('bonnie:page', async (event, method: unknown, args: unknown) => {
     const frame = event.senderFrame;
     if (!frame || frame.parent !== null || !isInternalUrl(frame.url)) throw new Error('Forbidden');
+    // Only a tab of a personal window may use the bridge: agent sessions and detached popups never do.
+    const owner = ctx.controllerFor(event.sender);
+    if (!owner || owner.agentId !== null) throw new Error('Forbidden');
     if (typeof method !== 'string' || !Object.hasOwn(handlers, method) || !Array.isArray(args)) throw new Error('Unknown method');
     return handlers[method]!(args, event.sender);
   });
