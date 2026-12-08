@@ -1,6 +1,6 @@
 {
   "name": "@bonnie/mcp",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Model Context Protocol servers for the Bonnie platform: browser control, platform administration and documentation.",
   "license": "Apache-2.0",

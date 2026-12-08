@@ -1,6 +1,6 @@
 {
   "name": "@bonnie/cli",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Command line client for the Bonnie platform.",
   "license": "Apache-2.0",

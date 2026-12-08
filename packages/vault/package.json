@@ -1,6 +1,6 @@
 {
   "name": "@bonnie/vault",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Encrypted vault, TOTP, secret placeholders and log redaction.",
   "license": "Apache-2.0",

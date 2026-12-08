@@ -104,18 +104,18 @@ const created = {
 
 describe('configuration', () => {
   it('reads the address and the key from the environment', async () => {
-    routes['GET /health'] = (_request, response) => send(response, 200, { status: 'ok', version: '0.1.0' });
+    routes['GET /health'] = (_request, response) => send(response, 200, { status: 'ok', version: '1.0.0' });
     const result = await bonnie(['status']);
-    expect(result).toMatchObject({ code: 0, out: `Platform at ${baseURL}: ok (version 0.1.0)` });
+    expect(result).toMatchObject({ code: 0, out: `Platform at ${baseURL}: ok (version 1.0.0)` });
     expect(seen[0]?.headers['bonnie-api-key']).toBe('env-key');
   });
 
   it('lets flags override the environment', async () => {
-    routes['GET /health'] = (_request, response) => send(response, 200, { status: 'ok', version: '0.1.0' });
+    routes['GET /health'] = (_request, response) => send(response, 200, { status: 'ok', version: '1.0.0' });
     const result = await bonnie(['status', '--api-url', baseURL, '--api-key', 'flag-key', '--json'], {
       env: { BONNIE_API_URL: 'http://127.0.0.1:1', BONNIE_API_KEY: 'env-key' },
     });
-    expect(JSON.parse(result.out)).toEqual({ url: baseURL, status: 'ok', version: '0.1.0' });
+    expect(JSON.parse(result.out)).toEqual({ url: baseURL, status: 'ok', version: '1.0.0' });
     expect(seen[0]?.headers['bonnie-api-key']).toBe('flag-key');
   });
 
@@ -129,7 +129,7 @@ describe('configuration', () => {
   it('prints usage, the version and rejects unknown input', async () => {
     expect((await bonnie(['--help'])).out).toMatch(/Usage: bonnie <command>/);
     expect(await bonnie([])).toMatchObject({ code: 2 });
-    expect((await bonnie(['--version'])).out).toBe('0.1.0');
+    expect((await bonnie(['--version'])).out).toBe('1.0.0');
     expect((await bonnie(['sessions', 'list', '--nope'])).code).toBe(2);
     expect((await bonnie(['nope'])).err).toMatch(/Unknown command "nope"/);
     expect((await bonnie(['sessions'])).err).toMatch(/Missing subcommand for "sessions". Available: create, list, get, end, open\./);
