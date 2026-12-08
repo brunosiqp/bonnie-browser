@@ -1,28 +1,45 @@
-import { StrictMode } from 'react';
+import { StrictMode, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../theme.css';
 import './pages.css';
+import { NewTab } from './NewTab';
+import { AboutPage, BookmarksPage, DiagnosticsPage, DownloadsPage, ExtensionsPage, HistoryPage, PasswordsPage, SettingsPage } from './Pages';
+import { call, subscribe } from './api';
 
-const page = location.hostname;
+const routes: Record<string, { title: string; view: () => JSX.Element | null }> = {
+  newtab: { title: 'Start Page', view: NewTab },
+  history: { title: 'History', view: HistoryPage },
+  bookmarks: { title: 'Bookmarks', view: BookmarksPage },
+  downloads: { title: 'Downloads', view: DownloadsPage },
+  passwords: { title: 'Passwords', view: PasswordsPage },
+  settings: { title: 'Settings', view: SettingsPage },
+  extensions: { title: 'Extensions', view: ExtensionsPage },
+  diagnostics: { title: 'Diagnostics', view: DiagnosticsPage },
+  about: { title: 'About Bonnie', view: AboutPage },
+};
 
-function Placeholder() {
-  return (
-    <main className="page">
-      <h1>{page === 'newtab' ? 'Bonnie' : page}</h1>
-    </main>
-  );
+const route = routes[location.hostname] ?? routes['about']!;
+document.title = route.title;
+
+interface Appearance {
+  theme: 'light' | 'dark';
+  accent: string;
 }
 
-const dark = matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = (): void => {
-  document.documentElement.dataset['theme'] = dark.matches ? 'dark' : 'light';
-};
-applyTheme();
-dark.addEventListener('change', applyTheme);
-document.title = page === 'newtab' ? 'Start Page' : page.charAt(0).toUpperCase() + page.slice(1);
+function applyAppearance(appearance: Appearance): void {
+  document.documentElement.dataset['theme'] = appearance.theme;
+  document.documentElement.style.setProperty('--accent', appearance.accent);
+}
 
+applyAppearance({ theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', accent: '#0a84ff' });
+void call<Appearance>('app.appearance').then(applyAppearance).catch(() => undefined);
+subscribe((event) => {
+  if (event.type === 'appearance') applyAppearance(event as unknown as Appearance);
+});
+
+const View = route.view;
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Placeholder />
+    <View />
   </StrictMode>,
 );

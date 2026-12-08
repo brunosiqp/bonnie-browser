@@ -273,6 +273,17 @@ export class BrowserWindowController {
     return this.tabs.find((t) => t.id === id);
   }
 
+  ownsWebContents(contents: WebContents): boolean {
+    return this.ui.webContents === contents || this.tabs.some((t) => t.view?.webContents === contents);
+  }
+
+  sendToInternalPages(event: { type: string; [key: string]: unknown }): void {
+    for (const tab of this.tabs) {
+      const wc = tab.view?.webContents;
+      if (wc && !wc.isDestroyed() && isInternalUrl(wc.getURL())) wc.send('bonnie:page-event', event);
+    }
+  }
+
   activeWebContents(): WebContents | null {
     return this.active()?.view?.webContents ?? null;
   }
@@ -342,6 +353,11 @@ export class BrowserWindowController {
     });
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       if (isMainFrame && code !== -3) {
+        const insecure = this.ctx.network.wasUpgraded(url);
+        if (insecure) {
+          void wc.loadURL(internalUrl('about', `?insecure=${encodeURIComponent(insecure)}`));
+          return;
+        }
         tab.loading = false;
         tab.title = description || 'Page failed to load';
         void wc.loadURL(internalUrl('about', `?error=${encodeURIComponent(description)}&url=${encodeURIComponent(url)}`));
@@ -460,6 +476,7 @@ export class BrowserWindowController {
   }
 
   private suspendIdleTabs(): void {
+    if (!this.ctx.pref('suspendTabs', true)) return;
     const now = Date.now();
     let changed = false;
     for (const tab of this.tabs) {

@@ -1,7 +1,7 @@
 import { app, protocol } from 'electron';
 import { join } from 'node:path';
 import { INTERNAL_SCHEME } from '../shared/types';
-import { AppContext, memoryDataLayer } from './context';
+import { AppContext } from './context';
 
 const customUserData = process.env['BONNIE_USER_DATA'];
 if (customUserData) app.setPath('userData', customUserData);
@@ -40,8 +40,8 @@ if (!app.requestSingleInstanceLock()) {
     // Defence in depth: no page may attach a <webview> or open arbitrary native windows.
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
-  void app.whenReady().then(() => {
-    context = new AppContext(memoryDataLayer(() => context?.settings().searchEngine ?? 'duckduckgo'));
+  void app.whenReady().then(async () => {
+    context = await AppContext.create();
     context.restoreOrOpen(urlsFromArgv(process.argv));
   });
   app.on('window-all-closed', () => app.quit());

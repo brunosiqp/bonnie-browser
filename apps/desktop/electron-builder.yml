@@ -1,0 +1,41 @@
+appId: io.github.brunosiqp.bonnie
+productName: Bonnie
+copyright: Copyright (c) 2026 brunosiqp
+directories:
+  output: ../../release
+  buildResources: resources
+files:
+  - out/**
+  - resources/**
+  - package.json
+asar: true
+npmRebuild: false
+electronLanguages: [en-US, pt-BR]
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  artifactName: Bonnie-${version}-x64.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  shortcutName: Bonnie
+  artifactName: Bonnie-Setup-${version}-x64.${ext}
+  include: resources/installer.nsh
+portable:
+  artifactName: Bonnie-Portable-${version}-x64.${ext}
+mac:
+  category: public.app-category.productivity
+  target: [dmg]
+linux:
+  category: Network;WebBrowser
+  target: [AppImage]
+publish:
+  provider: github
+  owner: brunosiqp
+  repo: bonnie-browser
+  releaseType: release

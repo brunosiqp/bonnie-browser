@@ -12,4 +12,4 @@ coverage/
 Thumbs.db
 .vite/
 playwright-report/
-test-results/
+test-results/shots/

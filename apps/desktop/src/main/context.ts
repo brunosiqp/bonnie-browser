@@ -1,10 +1,18 @@
-import { app, ipcMain, nativeTheme, session, type Session } from 'electron';
+import { app, ipcMain, nativeTheme, session, type Session, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { PlatformInfo } from '../shared/page-api';
 import { defaultUiSettings, type Suggestion, type ThemeMode, type UiCommand, type UiSettings } from '../shared/types';
-import { looksLikeUrl, resolveInput, searchUrlFor } from './input';
+import { ProfileData } from './data';
 import { registerInternalProtocol } from './internal';
+import { registerPageBridge } from './pages';
+import { registerAsBrowser } from './services/default-browser';
+import { DownloadManager } from './services/downloads';
+import { ExtensionManager } from './services/extensions';
+import { NetworkGuard } from './services/network';
+import { attachPermissions } from './services/permissions';
+import { Updater } from './services/updater';
 import { BrowserWindowController, type SavedWindow, type WindowOptions } from './window';
 
 /** Data operations the window controller needs. Backed by the profile database. */
@@ -14,6 +22,13 @@ export interface DataLayer {
   recordVisit(url: string, title: string): void;
   updateTitle(url: string, title: string): void;
   suggest(text: string, tabs: { id: string; title: string; url: string }[]): Suggestion[];
+}
+
+/** Hooks the agent platform registers once it has started. */
+export interface PlatformHooks {
+  info(): PlatformInfo;
+  sessions(): number;
+  request(method: string, path: string, body: unknown): Promise<unknown>;
 }
 
 export function readJson<T>(file: string, fallback: T): T {
@@ -30,26 +45,70 @@ export function writeJsonAtomic(file: string, value: unknown): void {
   renameSync(tmp, file);
 }
 
+const LOG_ROTATE_BYTES = 2 * 1024 * 1024;
+
 export class AppContext {
   readonly windows = new Set<BrowserWindowController>();
   readonly translucent: boolean;
   readonly iconPath: string;
   readonly userData: string;
-  data: DataLayer;
+  readonly logDir: string;
+  readonly network: NetworkGuard;
+  readonly downloads: DownloadManager;
+  readonly updater: Updater;
+  readonly extensions: ExtensionManager;
+  platform: PlatformHooks | null = null;
   private uiSettings: UiSettings;
+  private prefs: Record<string, unknown>;
   private readonly prepared = new WeakSet<Session>();
+  private readonly recentLog: string[] = [];
   private saveTimer: NodeJS.Timeout | null = null;
   private quitting = false;
   private lastSession: SavedWindow[] = [];
 
-  constructor(data: DataLayer) {
-    this.data = data;
-    this.userData = app.getPath('userData');
-    mkdirSync(this.userData, { recursive: true });
-    this.uiSettings = { ...defaultUiSettings, ...readJson<Partial<UiSettings>>(this.settingsFile, {}) };
+  static async create(): Promise<AppContext> {
+    const userData = app.getPath('userData');
+    mkdirSync(userData, { recursive: true });
+    const uiSettings = { ...defaultUiSettings, ...readJson<Partial<UiSettings>>(join(userData, 'ui-settings.json'), {}) };
+    const holder: { ctx?: AppContext } = {};
+    const profileData = await ProfileData.open(join(userData, 'profiles', 'default'), () => holder.ctx?.settings().searchEngine ?? uiSettings.searchEngine);
+    holder.ctx = new AppContext(userData, uiSettings, profileData);
+    return holder.ctx;
+  }
+
+  private constructor(
+    userData: string,
+    uiSettings: UiSettings,
+    readonly profileData: ProfileData,
+  ) {
+    this.userData = userData;
+    this.uiSettings = uiSettings;
+    this.prefs = readJson<Record<string, unknown>>(this.prefsFile, {});
+    this.logDir = join(userData, 'logs');
+    mkdirSync(this.logDir, { recursive: true });
     this.translucent = process.platform === 'win32' && process.env['BONNIE_OPAQUE'] !== '1';
     this.iconPath = join(__dirname, '../../resources/icon.png');
+    const forced = process.env['BONNIE_FORCE_THEME'];
+    if (forced === 'light' || forced === 'dark') this.uiSettings = { ...this.uiSettings, theme: forced };
     this.applyTheme();
+
+    this.network = new NetworkGuard({
+      cacheDir: userData,
+      blockingEnabled: () => this.pref('blocking', true),
+      httpsFirstEnabled: () => this.pref('httpsFirst', true),
+      onBlocked: (requestHost) => this.profileData.store.privacyStats.record(requestHost, 'tracker'),
+      log: (message) => this.log(message),
+    });
+    this.downloads = new DownloadManager(this.profileData.store, (filename, done) => {
+      this.broadcastPages({ type: 'downloads-changed' });
+      if (done) for (const controller of this.windows) controller.send({ type: 'toast', message: `Downloaded ${filename}` });
+    });
+    this.updater = new Updater(
+      (message) => this.log(message),
+      () => this.broadcastPages({ type: 'data-changed' }),
+    );
+    this.extensions = new ExtensionManager(join(userData, 'extensions'), this.profileSession(), (message) => this.log(message));
+
     nativeTheme.on('updated', () => this.broadcast());
     ipcMain.handle('bonnie:cmd', (event, command: UiCommand) => {
       const controller = [...this.windows].find((w) => w.ui.webContents === event.sender);
@@ -58,23 +117,72 @@ export class AppContext {
       }
       return controller.handle(command);
     });
+    registerPageBridge(this);
     app.on('before-quit', () => {
       this.quitting = true;
       this.saveSessionNow();
     });
+    this.log(`start version=${app.getVersion()} chromium=${process.versions.chrome} packaged=${app.isPackaged}`);
+    if (this.pref('blocking', true) && process.env['BONNIE_OFFLINE'] !== '1') void this.network.ensureEngine();
+    void this.extensions.loadAll();
+    if (app.isPackaged) {
+      void registerAsBrowser();
+      setTimeout(() => void this.updater.check().then((message) => this.log(`update check: ${message}`)), 15_000);
+    }
   }
 
   private get settingsFile(): string {
     return join(this.userData, 'ui-settings.json');
   }
 
+  private get prefsFile(): string {
+    return join(this.userData, 'prefs.json');
+  }
+
   private get sessionFile(): string {
     return join(this.userData, 'session.json');
   }
 
+  get data(): DataLayer {
+    return this.profileData;
+  }
+
+  // ----------------------------------------------------------------- log
+
+  /** Structured local log. Never pass secrets here; values come from fixed call sites. */
+  log(message: string): void {
+    const line = `${new Date().toISOString()} ${message}`;
+    this.recentLog.push(line);
+    if (this.recentLog.length > 500) this.recentLog.shift();
+    try {
+      const file = join(this.logDir, 'bonnie.log');
+      if (existsSync(file) && statSync(file).size > LOG_ROTATE_BYTES) renameSync(file, join(this.logDir, 'bonnie.1.log'));
+      appendFileSync(file, `${line}\n`);
+    } catch {
+      /* logging must never throw */
+    }
+  }
+
+  logTail(count: number): string[] {
+    return this.recentLog.slice(-count);
+  }
+
+  // --------------------------------------------------------------- prefs
+
+  pref<T>(key: string, fallback: T): T {
+    const value = this.prefs[key];
+    return value === undefined || typeof value !== typeof fallback ? fallback : (value as T);
+  }
+
+  setPref(key: string, value: unknown): void {
+    this.prefs = { ...this.prefs, [key]: value };
+    writeJsonAtomic(this.prefsFile, this.prefs);
+    this.broadcastPages({ type: 'data-changed' });
+  }
+
   // ------------------------------------------------------------ sessions
 
-  private prepare(ses: Session): Session {
+  private prepare(ses: Session, isPrivate: boolean): Session {
     if (this.prepared.has(ses)) return ses;
     this.prepared.add(ses);
     registerInternalProtocol(ses, join(__dirname, '../renderer'));
@@ -85,6 +193,9 @@ export class AppContext {
         .replace(/\sElectron\/\S+/i, '')
         .replace(/\s@?bonnie\S*\/\S+/i, ''),
     );
+    this.network.attach(ses);
+    this.downloads.attach(ses);
+    attachPermissions(ses, this.profileData.store, { persist: !isPrivate });
     return ses;
   }
 
@@ -93,11 +204,11 @@ export class AppContext {
   }
 
   profileSession(): Session {
-    return this.prepare(session.fromPartition(`persist:profile-${this.profile().id}`));
+    return this.prepare(session.fromPartition(`persist:profile-${this.profile().id}`), false);
   }
 
   createPrivateSession(): Session {
-    return this.prepare(session.fromPartition(`private-${randomUUID()}`));
+    return this.prepare(session.fromPartition(`private-${randomUUID()}`), true);
   }
 
   // ------------------------------------------------------------- windows
@@ -106,6 +217,10 @@ export class AppContext {
     const controller = new BrowserWindowController(this, options);
     this.windows.add(controller);
     return controller;
+  }
+
+  controllerFor(contents: WebContents): BrowserWindowController | null {
+    return [...this.windows].find((w) => w.ownsWebContents(contents)) ?? null;
   }
 
   openUrls(urls: string[]): void {
@@ -120,8 +235,8 @@ export class AppContext {
   }
 
   restoreOrOpen(urls: string[]): void {
-    const saved = readJson<{ windows: SavedWindow[]; clean?: boolean }>(this.sessionFile, { windows: [] });
-    const windows = saved.windows.filter((w) => w.tabs.length > 0);
+    const saved = readJson<{ windows: SavedWindow[] }>(this.sessionFile, { windows: [] });
+    const windows = (saved.windows ?? []).filter((w) => w.tabs.length > 0);
     if (windows.length === 0) {
       this.openWindow({ urls });
       return;
@@ -188,6 +303,7 @@ export class AppContext {
     writeJsonAtomic(this.settingsFile, this.uiSettings);
     this.applyTheme();
     this.broadcast();
+    this.broadcastPages({ type: 'data-changed' });
   }
 
   private applyTheme(): void {
@@ -196,40 +312,26 @@ export class AppContext {
 
   broadcast(): void {
     for (const controller of this.windows) controller.pushState();
+    this.broadcastPages({ type: 'appearance', theme: this.theme(), accent: this.uiSettings.accent });
   }
-}
 
-/** Minimal data layer used until the profile database is attached. */
-export function memoryDataLayer(engine: () => string): DataLayer {
-  const bookmarks = new Map<string, string>();
-  const visits = new Map<string, { title: string; count: number; last: number }>();
-  return {
-    isBookmarked: (url) => bookmarks.has(url),
-    toggleBookmark: (url, title) => void (bookmarks.has(url) ? bookmarks.delete(url) : bookmarks.set(url, title)),
-    recordVisit: (url, title) => {
-      if (!/^https?:/.test(url)) return;
-      const entry = visits.get(url) ?? { title, count: 0, last: 0 };
-      visits.set(url, { title: title || entry.title, count: entry.count + 1, last: Date.now() });
-    },
-    updateTitle: (url, title) => {
-      const entry = visits.get(url);
-      if (entry) entry.title = title;
-    },
-    suggest: (text, tabs) => {
-      const query = text.trim().toLowerCase();
-      if (!query) return [];
-      const out: Suggestion[] = [];
-      if (looksLikeUrl(text)) out.push({ kind: 'url', title: text.trim(), url: resolveInput(text, engine()) });
-      out.push({ kind: 'search', title: text.trim(), url: searchUrlFor(text.trim(), engine()) });
-      for (const tab of tabs) {
-        if (`${tab.title} ${tab.url}`.toLowerCase().includes(query)) out.push({ kind: 'tab', title: tab.title, url: tab.url, tabId: tab.id });
-      }
-      const matches = [...visits.entries()]
-        .filter(([url, v]) => `${v.title} ${url}`.toLowerCase().includes(query))
-        .sort((a, b) => b[1].count - a[1].count)
-        .slice(0, 6);
-      for (const [url, v] of matches) out.push({ kind: bookmarks.has(url) ? 'bookmark' : 'history', title: v.title || url, url });
-      return out.slice(0, 9);
-    },
-  };
+  broadcastPages(event: { type: string; [key: string]: unknown }): void {
+    for (const controller of this.windows) controller.sendToInternalPages(event);
+  }
+
+  // ------------------------------------------------------------ platform
+
+  platformStatus(): { running: boolean; url: string; sessions: number } {
+    const info = this.platform?.info();
+    return { running: info?.running ?? false, url: info?.url ?? '', sessions: this.platform?.sessions() ?? 0 };
+  }
+
+  platformInfo(): PlatformInfo {
+    return this.platform?.info() ?? { running: false, url: '', apiKey: '', mcpCommand: '' };
+  }
+
+  platformRequest(method: string, path: string, body: unknown): Promise<unknown> {
+    if (!this.platform) return Promise.reject(new Error('The agent platform is not running'));
+    return this.platform.request(method, path, body);
+  }
 }
