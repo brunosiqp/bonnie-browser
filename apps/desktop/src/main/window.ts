@@ -681,7 +681,8 @@ export class BrowserWindowController {
         else this.win.close();
         return;
       case 'window-new':
-        return this.ctx.openWindow({ isPrivate: command.private ?? false });
+        this.ctx.openWindow({ isPrivate: command.private ?? false });
+        return undefined;
       case 'settings-set':
         return this.ctx.updateSettings(command.patch);
       case 'suggest':

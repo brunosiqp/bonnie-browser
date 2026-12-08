@@ -64,6 +64,8 @@ export async function launchApp({ userData, args = [], env = {} } = {}) {
     await browser.close().catch(() => {});
     child.kill();
     await Promise.race([exited, sleep(5000)]);
+    // Helper processes release the single-instance lock a moment after the main process exits.
+    await sleep(1500);
   };
   return { browser, ui, cmd, state, activeTab, pages, pageByUrl, close, child, port };
 }

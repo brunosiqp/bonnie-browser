@@ -1,10 +1,10 @@
 import { BrowserStore } from '@bonnie/browser-core';
-import { FileKeyProvider, Vault } from '@bonnie/vault';
-import { safeStorage } from 'electron';
+import { Vault } from '@bonnie/vault';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Suggestion } from '../shared/types';
 import type { DataLayer } from './context';
+import { OsKeyProvider } from './services/key-store';
 import { looksLikeUrl, resolveInput, searchUrlFor } from './input';
 
 /**
@@ -12,24 +12,24 @@ import { looksLikeUrl, resolveInput, searchUrlFor } from './input';
  * The vault key is wrapped with the operating system credential store (DPAPI on Windows).
  */
 export class ProfileData implements DataLayer {
+  /** Tells whether the vault had to be recovered or reset while opening. */
+  vaultRecovery: 'backup' | 'reset' | null = null;
+
   private constructor(
     readonly store: BrowserStore,
     readonly vault: Vault,
     private readonly engine: () => string,
   ) {}
 
-  static async open(dir: string, engine: () => string): Promise<ProfileData> {
+  static async open(dir: string, engine: () => string, log: (message: string) => void = () => {}): Promise<ProfileData> {
     mkdirSync(dir, { recursive: true });
-    const wrap = safeStorage.isEncryptionAvailable()
-      ? {
-          encrypt: (plain: Buffer) => safeStorage.encryptString(plain.toString('base64')),
-          decrypt: (cipher: Buffer) => Buffer.from(safeStorage.decryptString(cipher), 'base64'),
-        }
-      : undefined;
-    const vault = new Vault(join(dir, 'vault.json'), new FileKeyProvider(join(dir, 'vault.key'), wrap));
+    const keys = new OsKeyProvider(join(dir, 'vault.key'), join(dir, 'vault.json'), log);
+    const vault = new Vault(join(dir, 'vault.json'), keys);
     await vault.open();
     const store = new BrowserStore(join(dir, 'browser.db'), { vault });
-    return new ProfileData(store, vault, engine);
+    const data = new ProfileData(store, vault, engine);
+    data.vaultRecovery = keys.recovered;
+    return data;
   }
 
   isBookmarked(url: string): boolean {

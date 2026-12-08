@@ -72,8 +72,14 @@ export class AppContext {
     mkdirSync(userData, { recursive: true });
     const uiSettings = { ...defaultUiSettings, ...readJson<Partial<UiSettings>>(join(userData, 'ui-settings.json'), {}) };
     const holder: { ctx?: AppContext } = {};
-    const profileData = await ProfileData.open(join(userData, 'profiles', 'default'), () => holder.ctx?.settings().searchEngine ?? uiSettings.searchEngine);
+    const early: string[] = [];
+    const profileData = await ProfileData.open(
+      join(userData, 'profiles', 'default'),
+      () => holder.ctx?.settings().searchEngine ?? uiSettings.searchEngine,
+      (message) => (holder.ctx ? holder.ctx.log(message) : early.push(message)),
+    );
     holder.ctx = new AppContext(userData, uiSettings, profileData);
+    for (const message of early) holder.ctx.log(message);
     return holder.ctx;
   }
 
