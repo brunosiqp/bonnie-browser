@@ -741,3 +741,61 @@ a.list-title:hover {
 .wallpaper-swatch.is-selected {
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
 }
+
+/* ----------------------------------------------------------- dashboard */
+
+.page-wide {
+  max-width: 1080px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.pill-on {
+  background: color-mix(in srgb, #30a46c 18%, transparent);
+  color: #2b9a66;
+}
+
+.segmented-wide {
+  margin-bottom: 20px;
+}
+
+.mono {
+  display: block;
+  margin-top: 3px;
+  font: 12.5px/1.4 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+.table .mono {
+  display: inline;
+  margin: 0;
+}
+
+.table-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table-actions .button + .button {
+  margin-left: 6px;
+}
+
+.select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}

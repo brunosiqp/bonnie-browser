@@ -2,6 +2,7 @@ import { StrictMode, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../theme.css';
 import './pages.css';
+import { DashboardPage } from './Dashboard';
 import { NewTab } from './NewTab';
 import { AboutPage, BookmarksPage, DiagnosticsPage, DownloadsPage, ExtensionsPage, HistoryPage, PasswordsPage, SettingsPage } from './Pages';
 import { call, subscribe } from './api';
@@ -14,6 +15,7 @@ const routes: Record<string, { title: string; view: () => JSX.Element | null }> 
   passwords: { title: 'Passwords', view: PasswordsPage },
   settings: { title: 'Settings', view: SettingsPage },
   extensions: { title: 'Extensions', view: ExtensionsPage },
+  dashboard: { title: 'Agent Platform', view: DashboardPage },
   diagnostics: { title: 'Diagnostics', view: DiagnosticsPage },
   about: { title: 'About Bonnie', view: AboutPage },
 };
