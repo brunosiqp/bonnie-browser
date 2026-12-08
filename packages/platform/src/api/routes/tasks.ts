@@ -11,6 +11,7 @@ import {
   type TaskVersionRecord,
 } from '../../tasks/model.js';
 import type { RunOptions } from '../../tasks/service.js';
+import { requireScope } from '../auth.js';
 import { defineRoute, type ApiContext, type RouteDefinition } from '../route.js';
 
 const TASKS = 'Tasks';
@@ -396,6 +397,7 @@ export function taskRoutes(): RouteDefinition[] {
       query: z.object({ sessionId: z.string().optional() }),
       body: ExecuteCodeSchema,
       handler: async ({ query, body, key }, context) => {
+        if (query.sessionId) requireScope(key, 'sessions:control');
         const result = await context.tasks.executeCode({
           code: body.code,
           input: body.input,

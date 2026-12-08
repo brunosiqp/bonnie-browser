@@ -257,13 +257,13 @@ const AccessSchema = z.object({
   description: z.string().nullable(),
   scopes: z.array(z.string()),
   status: STATUS,
-  user_code: z.string().optional(),
   api_key_id: z.string().nullable(),
   created_at: z.string(),
   expires_at: z.string(),
   decided_at: z.string().nullable(),
 });
 
+/** The short code is left out: only the agent that filed the request may show it to its user. */
 function publicAccess(record: AgentAccessRecord): Record<string, unknown> {
   return {
     id: record.id,
@@ -271,8 +271,6 @@ function publicAccess(record: AgentAccessRecord): Record<string, unknown> {
     description: record.description,
     scopes: record.scopes,
     status: record.status,
-    // The reviewer compares this with what the agent displays.
-    ...(record.status === 'pending' ? { user_code: record.userCode } : {}),
     api_key_id: record.apiKeyId,
     created_at: record.createdAt,
     expires_at: record.expiresAt,

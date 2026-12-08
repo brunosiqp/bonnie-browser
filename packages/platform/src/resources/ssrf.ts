@@ -4,7 +4,8 @@ import https from 'node:https';
 import { isIP } from 'node:net';
 
 /**
- * Outbound request guard for URLs supplied through the API (webhook targets).
+ * Outbound request guard for URLs supplied through the API (webhook targets,
+ * model provider base URLs, one-time code inboxes).
  * A URL is only contacted when every address its host resolves to is allowed,
  * and the connection is pinned to the address that was checked, so a second
  * DNS answer cannot redirect it somewhere else. Redirects are followed hop by
@@ -209,18 +210,30 @@ export interface SafeRequestOptions {
   timeoutMs: number;
   policy: TargetPolicy;
   lookup?: LookupFn;
-  /** Redirect hops (307 / 308) to follow. Defaults to 3. */
+  /** Redirect hops (307 / 308) to follow. Defaults to 3; `0` refuses every redirect. */
   maxRedirects?: number;
+  /** Keep the response body, up to this many bytes. Without it the body is discarded. */
+  maxBodyBytes?: number;
 }
 
 export interface SafeResponse {
   status: number;
   /** The URL that produced the final response. */
   url: string;
+  /** Only present when `maxBodyBytes` was given. Cut at that size. */
+  body?: string;
 }
 
-function requestOnce(url: URL, target: ResolvedAddress, options: SafeRequestOptions): Promise<{ status: number; location?: string }> {
+function requestOnce(
+  url: URL,
+  target: ResolvedAddress,
+  options: SafeRequestOptions,
+): Promise<{ status: number; location?: string; body?: string }> {
   return new Promise((resolve, reject) => {
+    const keep = options.maxBodyBytes;
+    const limit = keep ?? 64 * 1024;
+    const chunks: Buffer[] = [];
+    let timedOut = false;
     const secure = url.protocol === 'https:';
     const hostname = url.hostname.replace(/^\[|\]$/g, '');
     const pinned = (
@@ -247,19 +260,28 @@ function requestOnce(url: URL, target: ResolvedAddress, options: SafeRequestOpti
         const location = response.headers.location;
         let received = 0;
         response.on('data', (chunk: Buffer) => {
+          if (keep !== undefined && received < limit) chunks.push(chunk.subarray(0, limit - received));
           received += chunk.length;
-          if (received > 64 * 1024) response.destroy();
+          if (received > limit) response.destroy();
         });
         const done = (): void => {
           clearTimeout(timer);
-          resolve({ status: response.statusCode ?? 0, location });
+          if (timedOut) return reject(new Error('timed out'));
+          resolve({
+            status: response.statusCode ?? 0,
+            location,
+            ...(keep !== undefined ? { body: Buffer.concat(chunks).toString('utf8') } : {}),
+          });
         };
         response.on('end', done);
         response.on('close', done);
         response.on('error', done);
       },
     );
-    const timer = setTimeout(() => request.destroy(new Error('timed out')), options.timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      request.destroy(new Error('timed out'));
+    }, options.timeoutMs);
     request.on('error', (error) => {
       clearTimeout(timer);
       reject(error);
@@ -276,7 +298,7 @@ export async function safeRequest(input: string, options: SafeRequestOptions): P
     const target = await resolveTarget(url, options.policy, options.lookup);
     const response = await requestOnce(url, target, options);
     if ((response.status !== 307 && response.status !== 308) || !response.location) {
-      return { status: response.status, url: url.toString() };
+      return { status: response.status, url: url.toString(), ...(response.body !== undefined ? { body: response.body } : {}) };
     }
     if (hop >= maxRedirects) throw new SsrfError('Too many redirects.');
     let next: URL;

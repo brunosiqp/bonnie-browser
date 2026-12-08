@@ -831,3 +831,11 @@ a.list-title:hover {
   align-items: center;
   margin-top: 10px;
 }
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-soft, inherit);
+}

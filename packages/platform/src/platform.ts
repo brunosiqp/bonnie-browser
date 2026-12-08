@@ -30,7 +30,7 @@ import { Store } from './store/store.js';
 import { TaskService } from './tasks/service.js';
 import { SessionTokenService } from './tokens/session-tokens.js';
 
-export const PLATFORM_VERSION = '0.1.0';
+export const PLATFORM_VERSION = '1.0.0';
 export const DEFAULT_PORT = 4780;
 
 export interface PlatformOptions {
@@ -83,6 +83,12 @@ export interface PlatformOptions {
   computerUseAdapters?: Record<string, ComputerUseAdapter>;
   /** Sources of one-time codes an auth flow can refer to with `otp_inbox.provider`. */
   otpInboxes?: Record<string, OtpInbox>;
+  /**
+   * Where an auth flow's `otp_inbox.url` may point. Public https addresses only
+   * by default; `allowPrivateTargets` admits loopback and private networks,
+   * `allowedTargets` lists single hosts (`host` or `host:port`).
+   */
+  otpInboxTargets?: { allowPrivateTargets?: boolean; allowedTargets?: string[] };
   /** Run due task schedules. Defaults to true. */
   scheduler?: boolean;
 }
@@ -171,7 +177,19 @@ export function createPlatform(options: PlatformOptions): Platform {
   const interventions = new InterventionRegistry(events);
   const llm = new LlmRegistry(db, vault);
   for (const [name, provider] of Object.entries(options.llmProviders ?? {})) llm.register(name, provider);
-  const identities = new IdentityService({ db, store, engine, vault, events, interventions, otpInboxes: options.otpInboxes });
+  const identities = new IdentityService({
+    db,
+    store,
+    engine,
+    vault,
+    events,
+    interventions,
+    otpInboxes: options.otpInboxes,
+    otpInboxPolicy: {
+      allowPrivateTargets: options.otpInboxTargets?.allowPrivateTargets ?? false,
+      allowedHosts: options.otpInboxTargets?.allowedTargets ?? [],
+    },
+  });
   const agent = new AgentService({
     db,
     engine,

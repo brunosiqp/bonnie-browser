@@ -26,9 +26,10 @@ import {
   SuccessResponseSchema,
 } from '../../schema/responses.js';
 import { SessionConfigSchema, type SessionConfig } from '../../schema/session-config.js';
-import type { SessionRecord, SessionListFilter } from '../../store/store.js';
+import type { ApiKeyRecord, SessionRecord, SessionListFilter } from '../../store/store.js';
 import { tokenMetadata, type MintedToken } from '../../tokens/session-tokens.js';
 import { newId } from '../../util/ids.js';
+import { requireScope } from '../auth.js';
 import { defineRoute, type ApiContext, type RouteDefinition } from '../route.js';
 
 const TAG = 'Browser Sessions';
@@ -120,6 +121,11 @@ function requireRecord(context: ApiContext, id: string): SessionRecord {
   const record = context.store.getSession(id);
   if (!record) throw ApiError.notFound('Session not found.');
   return record;
+}
+
+/** A session that starts logged in as an identity needs a key that may use identities. */
+function requireIdentityScope(config: SessionConfig, key: ApiKeyRecord | null): void {
+  if (config.identities?.length) requireScope(key, 'identities:read');
 }
 
 /** In-memory results of async creations; the secrets in the URLs are never persisted. */
@@ -215,6 +221,7 @@ export function sessionRoutes(): RouteDefinition[] {
       response: { schema: SessionCreateResponseSchema },
       handler: async ({ body, key, baseUrl, wsBaseUrl, raw }, context) => {
         const config: SessionConfig = body ?? {};
+        requireIdentityScope(config, key);
         const session = await context.engine.create(config, { apiKeyId: key?.id ?? null, driver: config.browser?.driver });
         context.store.audit({ actor: key?.id, action: 'session.create', target: session.id, remoteAddress: raw.ip });
         return { data: mintSessionAccess(context, session, { baseUrl, wsBaseUrl }) };
@@ -232,6 +239,7 @@ export function sessionRoutes(): RouteDefinition[] {
       response: { schema: AsyncSessionCreateResponseSchema },
       handler: ({ body, key, baseUrl, wsBaseUrl, raw }, context) => {
         const config: SessionConfig = body ?? {};
+        requireIdentityScope(config, key);
         if (config.session?.scoped_access?.active) {
           throw ApiError.badRequest('scoped_access is not accepted by async session creation; mint tokens once the session is running.');
         }
@@ -497,9 +505,9 @@ export function sessionRoutes(): RouteDefinition[] {
       tag: TAG,
       scope: 'sessions:read',
       response: { schema: SessionPagesResponseSchema },
-      handler: ({ params, baseUrl }, context) => {
+      handler: async ({ params, baseUrl }, context) => {
         const session = context.engine.requireReady(params['session_id'] ?? '');
-        const items = session.controller.pages().map((page) => ({
+        const items = (await session.controller.refreshPages()).map((page) => ({
           id: page.targetId,
           title: page.title,
           url: page.url,

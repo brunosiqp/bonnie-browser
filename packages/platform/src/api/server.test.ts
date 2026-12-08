@@ -209,7 +209,7 @@ describe('REST API (no browser)', () => {
     it('keeps health public and answers 404 in the same format', async () => {
       const { platform } = open();
       const health = await platform.app.inject({ method: 'GET', url: '/health', headers: { host: HOST } });
-      expect(health.json()).toEqual({ status: 'ok', version: '0.1.0' });
+      expect(health.json()).toEqual({ status: 'ok', version: '1.0.0' });
       const missing = await platform.app.inject({ method: 'GET', url: '/v1/nope', headers: auth });
       expect(missing.statusCode).toBe(404);
       expect(missing.json().error.code).toBe(404);

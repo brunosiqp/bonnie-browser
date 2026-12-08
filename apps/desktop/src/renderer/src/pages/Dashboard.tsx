@@ -239,6 +239,7 @@ function AgentSection(): JSX.Element {
   const [run, setRun] = useState<RunView | null>(null);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState({ name: '', kind: 'chat-completions', base_url: '', model: '', api_key: '' });
+  const [local, setLocal] = useState(false);
 
   const load = useCallback(() => {
     void request<{ data: { items: ProviderRow[]; registered: string[] } }>('GET', '/v1/llm-providers')
@@ -274,6 +275,7 @@ function AgentSection(): JSX.Element {
     setError('');
     const body: Json = { name: draft.name, kind: draft.kind, base_url: draft.base_url, model: draft.model };
     if (draft.api_key) body['api_key'] = draft.api_key;
+    if (local) body['allow_private_network'] = true;
     void request('POST', '/v1/llm-providers', body)
       .then(() => {
         setDraft({ name: '', kind: draft.kind, base_url: '', model: '', api_key: '' });
@@ -354,6 +356,9 @@ function AgentSection(): JSX.Element {
             Add
           </button>
         </div>
+        <label className="check">
+          <input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} /> The model runs on this computer or on my private network
+        </label>
       </section>
     </>
   );

@@ -102,6 +102,8 @@ describe.skipIf(!executable)('identities, agent and tasks end to end (real brows
       scheduler: false,
       sessionDefaults: { headless: true, recording: false },
       llmProviders: { mock: new MockProvider([]) },
+      // The synthetic inbox of the target application listens on loopback.
+      otpInboxTargets: { allowPrivateTargets: true },
     });
     await platform.start();
 

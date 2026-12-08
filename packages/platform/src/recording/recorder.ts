@@ -343,7 +343,7 @@ export class SessionRecorder {
     return {
       log: {
         version: '1.2',
-        creator: { name: 'Bonnie Browser', version: '0.1.0' },
+        creator: { name: 'Bonnie Browser', version: '1.0.0' },
         pages: [],
         entries: [...this.harEntries, ...pending],
       },

@@ -86,6 +86,48 @@ describe('code sandbox', () => {
     });
   });
 
+  it('gives no handle on the host realm through sloppy this, stack trace hooks or a failed import', async () => {
+    const result = await runSandboxed({
+      code: `
+        const out = {};
+        const sloppy = (function () { return this; })();
+        out.sloppyThis = sloppy === globalThis ? typeof sloppy.process + '/' + typeof sloppy.require : 'foreign';
+
+        // Call sites would expose the functions and receivers of the frames below the code.
+        Error.prepareStackTrace = (error, sites) => sites;
+        out.stack = typeof new Error('x').stack;
+        out.hook = typeof Error.prepareStackTrace;
+
+        let failure = null;
+        try { await import('node:fs'); } catch (error) { failure = error; }
+        out.importMessage = failure && failure.message;
+        out.importErrorIsLocal = failure instanceof Error && Object.getPrototypeOf(failure) === Error.prototype;
+
+        const reach = (source) => {
+          try { return typeof failure.constructor.constructor(source)(); } catch (error) { return 'blocked'; }
+        };
+        out.process = reach('return process');
+        out.require = reach('return require');
+
+        const Foreign = failure.constructor;
+        Foreign.prepareStackTrace = (error, sites) => sites;
+        out.foreignStack = typeof new Foreign('x').stack;
+        return out;
+      `,
+    });
+    expect(result.ok, result.error).toBe(true);
+    expect(result.result).toEqual({
+      sloppyThis: 'undefined/undefined',
+      stack: 'string',
+      hook: 'undefined',
+      importMessage: 'Dynamic import is not available in the sandbox.',
+      importErrorIsLocal: true,
+      process: 'blocked',
+      require: 'blocked',
+      foreignStack: 'string',
+    });
+  });
+
   it('stops code that never yields', async () => {
     const started = Date.now();
     const result = await runSandboxed({ code: 'for (;;) {}', sliceMs: 200, timeoutMs: 10_000 });

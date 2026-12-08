@@ -36,7 +36,10 @@ describe('agent access pairing', () => {
     expect(pending.body.data).toEqual({ request_id: id, status: 'pending', scopes: ['sessions:read', 'tools:use'] });
 
     const listed = await call('GET', '/v1/agent-access');
-    expect(listed.body.data.items[0]).toMatchObject({ id, agent_name: 'Research helper', status: 'pending', user_code: code });
+    expect(listed.body.data.items[0]).toMatchObject({ id, agent_name: 'Research helper', status: 'pending' });
+    // A key that can list requests must not learn the code that approves them.
+    expect(listed.body.data.items[0].user_code).toBeUndefined();
+    expect(JSON.stringify(listed.body)).not.toContain(code);
 
     expect((await call('POST', `/v1/agent-access/${id}/approve`, { user_code: 'BBBB-BBBB' })).status).toBe(403);
     const approved = await call('POST', `/v1/agent-access/${id}/approve`, { user_code: code.toLowerCase() });
@@ -71,7 +74,9 @@ describe('agent access pairing', () => {
     const call = api(platform);
     const { request_id: id, poll_token: pollToken } = (await call('POST', '/v1/agent-access', { agent_name: 'Scraper' }, PUBLIC)).body.data;
     const keysBefore = platform.store.listApiKeys().length;
-    expect((await call('POST', `/v1/agent-access/${id}/deny`)).body.data.status).toBe('denied');
+    const denied = await call('POST', `/v1/agent-access/${id}/deny`);
+    expect(denied.body.data.status).toBe('denied');
+    expect(denied.body.data.user_code).toBeUndefined();
     const poll = await call('GET', `/v1/agent-access/challenge?request_id=${id}`, undefined, bearer(pollToken));
     expect(poll.body.data).toMatchObject({ status: 'denied' });
     expect(poll.body.data.api_key).toBeUndefined();

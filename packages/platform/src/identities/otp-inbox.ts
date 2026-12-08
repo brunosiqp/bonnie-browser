@@ -1,3 +1,4 @@
+import { SsrfError, checkTargetUrl, resolveTarget, safeRequest, type LookupFn, type TargetPolicy } from '../resources/ssrf.js';
 import { delay } from '../util/ids.js';
 
 export interface OtpRequest {
@@ -21,6 +22,18 @@ export interface HttpOtpInboxOptions {
   pattern?: string;
   pollIntervalMs?: number;
   fetch?: typeof fetch;
+  /** Which addresses the inbox may be on. Defaults to public https targets only. */
+  policy?: TargetPolicy;
+  /** Name resolution used for the address check. Defaults to the system resolver. */
+  lookup?: LookupFn;
+}
+
+const STRICT_POLICY: TargetPolicy = { allowPrivateTargets: false };
+const MAX_INBOX_BYTES = 1024 * 1024;
+
+/** Checks an inbox URL (its `{account}` placeholder filled in) without resolving names. Throws `SsrfError`. */
+export function checkInboxUrl(url: string, policy: TargetPolicy = STRICT_POLICY): void {
+  checkTargetUrl(url.replaceAll('{account}', 'account'), policy);
 }
 
 const DATE_KEYS = ['receivedAt', 'received_at', 'date', 'createdAt', 'created_at', 'timestamp', 'time'];
@@ -85,16 +98,36 @@ export class HttpOtpInbox implements OtpInbox {
     this.pattern = new RegExp(options.pattern ?? '(?<!\\d)(\\d{4,8})(?!\\d)');
   }
 
+  /** One poll. The target is checked on every call and redirects are refused. */
+  private async poll(url: string): Promise<{ status: number; body: string }> {
+    const policy = this.options.policy ?? STRICT_POLICY;
+    const headers = this.options.headers ?? {};
+    if (this.options.fetch) {
+      await resolveTarget(checkTargetUrl(url, policy), policy, this.options.lookup);
+      const response = await this.options.fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      return { status: response.status, body: await response.text() };
+    }
+    const response = await safeRequest(url, {
+      method: 'GET',
+      headers,
+      timeoutMs: 10_000,
+      policy,
+      lookup: this.options.lookup,
+      maxRedirects: 0,
+      maxBodyBytes: MAX_INBOX_BYTES,
+    });
+    return { status: response.status, body: response.body ?? '' };
+  }
+
   async fetchCode(request: OtpRequest): Promise<string> {
-    const doFetch = this.options.fetch ?? fetch;
     const url = this.options.url.replaceAll('{account}', encodeURIComponent(request.account));
     const deadline = Date.now() + request.timeoutMs;
     let lastError = 'no message with a code arrived';
     for (;;) {
       try {
-        const response = await doFetch(url, { headers: this.options.headers, signal: AbortSignal.timeout(10_000) });
-        if (response.ok) {
-          const raw = await response.text();
+        const response = await this.poll(url);
+        if (response.status >= 200 && response.status <= 299) {
+          const raw = response.body;
           let payload: unknown = raw;
           try {
             payload = JSON.parse(raw);
@@ -107,6 +140,8 @@ export class HttpOtpInbox implements OtpInbox {
           lastError = `the inbox answered ${response.status}`;
         }
       } catch (error) {
+        // A refused address stays refused: there is nothing to wait for.
+        if (error instanceof SsrfError) throw new Error(`The inbox address was refused: ${error.message}`);
         lastError = error instanceof Error ? error.message : String(error);
       }
       if (Date.now() >= deadline) throw new Error(`No one-time code was found in the inbox: ${lastError}.`);

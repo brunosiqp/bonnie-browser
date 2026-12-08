@@ -5,6 +5,7 @@ import { PageDriver } from '../automation/page-driver.js';
 import type { BrowserController } from '../engine/controller.js';
 import type { ManagedSession, SessionEngine } from '../engine/engine.js';
 import { ApiError } from '../errors.js';
+import { SsrfError, type TargetPolicy } from '../resources/ssrf.js';
 import type { SessionConfig } from '../schema/session-config.js';
 import type { Store } from '../store/store.js';
 import { newId, newSecret, nowIso, sha256 } from '../util/ids.js';
@@ -19,7 +20,7 @@ import {
   type IdentityStatus,
   type LoginConfig,
 } from './model.js';
-import { HttpOtpInbox, type OtpInbox } from './otp-inbox.js';
+import { HttpOtpInbox, checkInboxUrl, type OtpInbox } from './otp-inbox.js';
 
 export interface IdentityServiceOptions {
   db: Db;
@@ -30,6 +31,8 @@ export interface IdentityServiceOptions {
   interventions: InterventionRegistry;
   /** Named inboxes an auth flow can refer to with `otp_inbox.provider`. */
   otpInboxes?: Record<string, OtpInbox>;
+  /** Addresses an `otp_inbox.url` may be on. Defaults to public https targets only. */
+  otpInboxPolicy?: TargetPolicy;
 }
 
 export interface CreateIdentityInput {
@@ -99,6 +102,29 @@ function parseSource(source: string): URL {
   return url;
 }
 
+/** The host name secrets of an application may be typed on: its host without the port. */
+function applicationHostname(application: ApplicationRecord): string {
+  return application.host.replace(/:\d+$/, '');
+}
+
+/**
+ * Resolves a URL of an auth flow against the application and refuses anything
+ * that leaves the application's host: credentials are only ever sent there.
+ */
+function flowUrl(application: ApplicationRecord, value: string, field: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value, application.url ?? `https://${application.host}`);
+  } catch {
+    throw ApiError.badRequest(`${field} is not a valid URL.`);
+  }
+  const web = url.protocol === 'http:' || url.protocol === 'https:';
+  if (!web || url.host.toLowerCase() !== application.host.toLowerCase()) {
+    throw ApiError.badRequest(`${field} must be on the host of the application (${application.host}).`);
+  }
+  return url;
+}
+
 function cookieBelongsTo(cookieDomain: string, host: string): boolean {
   const domain = cookieDomain.replace(/^\./, '').toLowerCase();
   const name = host.toLowerCase();
@@ -118,6 +144,7 @@ export class IdentityService {
   private readonly events: EventSink;
   private readonly interventions: InterventionRegistry;
   private readonly otpInboxes: Map<string, OtpInbox>;
+  private readonly otpInboxPolicy: TargetPolicy;
 
   private readonly scopes = new Map<string, SecretScope>();
   private readonly outcomes = new Map<string, Map<string, LoginOutcome>>();
@@ -135,6 +162,7 @@ export class IdentityService {
     this.events = options.events;
     this.interventions = options.interventions;
     this.otpInboxes = new Map(Object.entries(options.otpInboxes ?? {}));
+    this.otpInboxPolicy = options.otpInboxPolicy ?? { allowPrivateTargets: false };
     ensureIdentitySchema(this.db);
 
     this.engine.addConfigResolver((config) => this.withIdentityProfile(config));
@@ -260,8 +288,23 @@ export class IdentityService {
     return row ? this.toAuthFlow(row) : undefined;
   }
 
+  /** Rejects a login configuration that would take credentials or code polling somewhere it must not go. */
+  private checkLogin(application: ApplicationRecord, login: LoginConfig | undefined): void {
+    if (!login) return;
+    if (login.login_url !== undefined) flowUrl(application, login.login_url, 'login.login_url');
+    if (login.verify?.url !== undefined) flowUrl(application, login.verify.url, 'login.verify.url');
+    if (login.otp_inbox?.url) {
+      try {
+        checkInboxUrl(login.otp_inbox.url, this.otpInboxPolicy);
+      } catch (error) {
+        if (!(error instanceof SsrfError)) throw error;
+        throw ApiError.badRequest(`login.otp_inbox.url is not allowed: ${error.message}`);
+      }
+    }
+  }
+
   createAuthFlow(applicationId: string, input: AuthFlowInput): AuthFlowRecord {
-    this.requireApplication(applicationId);
+    this.checkLogin(this.requireApplication(applicationId), input.login);
     const id = newId();
     const now = nowIso();
     if (input.is_recommended) this.db.run('UPDATE auth_flows SET is_recommended = 0 WHERE application_id = ?', applicationId);
@@ -285,6 +328,7 @@ export class IdentityService {
   updateAuthFlow(applicationId: string, id: string, patch: Partial<AuthFlowInput>): AuthFlowRecord {
     const flow = this.getAuthFlow(applicationId, id);
     if (!flow) throw ApiError.notFound('Auth flow not found.');
+    this.checkLogin(this.requireApplication(applicationId), patch.login);
     if (patch.is_recommended) this.db.run('UPDATE auth_flows SET is_recommended = 0 WHERE application_id = ?', applicationId);
     this.db.run(
       `UPDATE auth_flows SET name = ?, description = ?, is_recommended = ?, methods = ?, custom_fields = ?, login = ?, updated_at = ? WHERE id = ?`,
@@ -532,21 +576,15 @@ export class IdentityService {
     return { ...config, browser: { ...config.browser, profile: { name: first.profileName, persist: true } } };
   }
 
-  private resolveLogin(identity: IdentityRecord, credentials: LoadedCredentials): ResolvedLogin {
-    const application = this.requireApplication(identity.applicationId);
+  private resolveLogin(identity: IdentityRecord, application: ApplicationRecord, credentials: LoadedCredentials): ResolvedLogin {
     const login = this.authFlowOf(identity)?.login ?? {};
-    const base = application.url ?? identity.source;
-    const absolute = (value: string | undefined, fallback: string): string => {
-      try {
-        return new URL(value ?? fallback, base).toString();
-      } catch {
-        return fallback;
-      }
-    };
+    // Checked on every run as well: a flow stored before the rule existed gets no pass.
+    const absolute = (value: string | undefined, field: string): string =>
+      value === undefined ? identity.source : flowUrl(application, value, field).toString();
     return {
       mode: login.mode ?? (credentials.password ? 'steps' : 'manual'),
-      loginUrl: absolute(login.login_url, identity.source),
-      verifyUrl: absolute(login.verify?.url, identity.source),
+      loginUrl: absolute(login.login_url, 'login.login_url'),
+      verifyUrl: absolute(login.verify?.url, 'login.verify.url'),
       verifySelector: login.verify?.selector,
       selectors: login.selectors ?? {},
       secondFactor: login.second_factor ?? 'auto',
@@ -559,7 +597,7 @@ export class IdentityService {
     const config = this.authFlowOf(identity)?.login.otp_inbox;
     if (!config) return undefined;
     if (config.provider) return this.otpInboxes.get(config.provider);
-    if (config.url) return new HttpOtpInbox({ url: config.url, pattern: config.pattern });
+    if (config.url) return new HttpOtpInbox({ url: config.url, pattern: config.pattern, policy: this.otpInboxPolicy });
     return undefined;
   }
 
@@ -569,8 +607,10 @@ export class IdentityService {
     identity: IdentityRecord,
   ): Promise<{ executor: LoginExecutor; login: ResolvedLogin }> {
     const credentials = await this.loadCredentials(identity.id);
-    const login = this.resolveLogin(identity, credentials);
-    const host = new URL(login.loginUrl).hostname;
+    const application = this.requireApplication(identity.applicationId);
+    const login = this.resolveLogin(identity, application, credentials);
+    // Secrets are bound to the application, whatever page the login starts on.
+    const host = applicationHostname(application);
     const scope = this.scopeFor(session.id);
     const prefix = `identity_${identity.id.slice(0, 8)}`;
     if (credentials.username) scope.register({ name: `${prefix}_username`, value: credentials.username, domains: [host] });
@@ -672,7 +712,7 @@ export class IdentityService {
   }
 
   private async saveCookies(controller: BrowserController, identity: IdentityRecord): Promise<void> {
-    const host = this.requireApplication(identity.applicationId).host.replace(/:\d+$/, '');
+    const host = applicationHostname(this.requireApplication(identity.applicationId));
     const { cookies } = await controller.client.send<{ cookies: Array<Record<string, unknown>> }>('Storage.getCookies');
     const kept: StoredCookie[] = cookies
       .filter((cookie) => cookieBelongsTo(String(cookie['domain'] ?? ''), host))

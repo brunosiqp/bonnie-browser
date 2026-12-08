@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
+import { ApiError } from '../errors.js';
 import type { ApiKeyRecord, Store } from '../store/store.js';
 import { newId, newSecret, sha256 } from '../util/ids.js';
 import { RESOURCE_SCOPES } from '../resources/scopes.js';
@@ -38,6 +39,12 @@ export function hasScope(granted: readonly string[], required: string): boolean 
   if (granted.includes('*') || granted.includes(required)) return true;
   const group = required.split(':')[0];
   return granted.includes(`${group}:*`);
+}
+
+/** For routes that need a second scope depending on what the request asks for. */
+export function requireScope(key: { scopes: readonly string[] } | null, required: string): void {
+  if (!key) throw ApiError.unauthorized('Missing or invalid API key.');
+  if (!hasScope(key.scopes, required)) throw ApiError.forbidden(`The API key does not grant ${required}.`);
 }
 
 /** Header names from `BONNIE_COMPAT_KEY_HEADERS` (comma separated), lower-cased. */

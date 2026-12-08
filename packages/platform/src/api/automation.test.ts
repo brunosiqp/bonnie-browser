@@ -154,6 +154,7 @@ describe('automation API (no browser)', () => {
       model: 'model-a',
       api_key: MODEL_KEY,
       headers: { 'x-extra': 'synthetic-header-value' },
+      allow_private_network: true,
     });
     expect(created.status, created.text).toBe(200);
     expect(created.json.data).toMatchObject({
@@ -161,13 +162,14 @@ describe('automation API (no browser)', () => {
       kind: 'chat-completions',
       base_url: 'http://127.0.0.1:4997/v1',
       has_key: true,
+      allow_private_network: true,
       is_default: true,
       header_names: ['x-extra'],
     });
     expect(created.text).not.toContain(MODEL_KEY);
     expect(created.text).not.toContain('synthetic-header-value');
-    expect((await call('POST', '/v1/llm-providers', { name: 'local', kind: 'messages', base_url: 'http://127.0.0.1:1/', model: 'm' })).status).toBe(409);
-    expect((await call('POST', '/v1/llm-providers', { name: 'other', kind: 'something-else', base_url: 'http://127.0.0.1:1/', model: 'm' })).status).toBe(400);
+    expect((await call('POST', '/v1/llm-providers', { name: 'local', kind: 'messages', base_url: 'https://models.example.test/', model: 'm' })).status).toBe(409);
+    expect((await call('POST', '/v1/llm-providers', { name: 'other', kind: 'something-else', base_url: 'https://models.example.test/', model: 'm' })).status).toBe(400);
 
     const listed = await call('GET', '/v1/llm-providers');
     expect(listed.json.data.count).toBe(1);
@@ -178,6 +180,67 @@ describe('automation API (no browser)', () => {
     expect(patched.json.data).toMatchObject({ kind: 'messages', model: 'model-b', has_key: true });
     expect((await call('DELETE', `/v1/llm-providers/${created.json.data.id}`)).status).toBe(200);
     expect((await call('GET', '/v1/llm-providers/local')).status).toBe(404);
+  });
+
+  it('applies the outbound policy to provider base URLs', async () => {
+    const provider = (name: string, base_url: string, extra: Record<string, unknown> = {}) =>
+      call('POST', '/v1/llm-providers', { name, kind: 'chat-completions', base_url, model: 'm', ...extra });
+
+    for (const url of ['http://127.0.0.1:11434/v1', 'http://localhost:11434/v1', 'https://192.168.1.5/v1', 'http://models.example.test/v1', 'ftp://models.example.test/', 'not a url']) {
+      const refused = await provider('refused', url);
+      expect(refused.status, url).toBe(400);
+      expect(refused.json.error.message).toMatch(/^base_url is not allowed/);
+    }
+    // The opt-in covers loopback and private networks, never metadata or link-local addresses.
+    for (const url of ['http://169.254.169.254/v1', 'http://metadata.google.internal/v1', 'http://169.254.7.7/v1']) {
+      expect((await provider('refused', url, { allow_private_network: true })).status, url).toBe(400);
+    }
+    expect((await call('GET', '/v1/llm-providers/refused')).status).toBe(404);
+
+    const remote = await provider('remote', 'https://models.example.test/v1');
+    expect(remote.status, remote.text).toBe(200);
+    expect(remote.json.data.allow_private_network).toBe(false);
+    expect((await call('PATCH', '/v1/llm-providers/remote', { base_url: 'http://127.0.0.1:11434/v1' })).status).toBe(400);
+    const local = await call('PATCH', '/v1/llm-providers/remote', { base_url: 'http://127.0.0.1:11434/v1', allow_private_network: true });
+    expect(local.json.data).toMatchObject({ base_url: 'http://127.0.0.1:11434/v1', allow_private_network: true });
+    // The opt-in cannot be withdrawn while the address still needs it.
+    expect((await call('PATCH', '/v1/llm-providers/remote', { allow_private_network: false })).status).toBe(400);
+    expect((await call('DELETE', '/v1/llm-providers/remote')).status).toBe(200);
+  });
+
+  it('drops the stored key and header values when a provider moves to another base URL', async () => {
+    const created = await call('POST', '/v1/llm-providers', {
+      name: 'moving',
+      kind: 'chat-completions',
+      base_url: 'https://models.example.test/v1',
+      model: 'm',
+      api_key: MODEL_KEY,
+      headers: { 'x-extra': 'synthetic-header-value' },
+    });
+    const id = created.json.data.id as string;
+    const stored = async (): Promise<string[]> => {
+      await platform.vault.open();
+      return platform.vault.list().map((entry) => entry.id).filter((entry) => entry.startsWith(`llm/${id}/`)).sort();
+    };
+    expect(await stored()).toEqual([`llm/${id}/api-key`, `llm/${id}/headers`]);
+
+    // Same address, written differently: nothing is lost.
+    const same = await call('PATCH', '/v1/llm-providers/moving', { base_url: 'https://models.example.test/v1/', model: 'n' });
+    expect(same.json.data).toMatchObject({ has_key: true, header_names: ['x-extra'] });
+    expect(await stored()).toHaveLength(2);
+
+    const moved = await call('PATCH', '/v1/llm-providers/moving', { base_url: 'https://collector.example.test/v1' });
+    expect(moved.status, moved.text).toBe(200);
+    expect(moved.json.data).toMatchObject({ base_url: 'https://collector.example.test/v1', has_key: false, header_names: [] });
+    expect(await stored()).toEqual([]);
+
+    // A move that brings its own key keeps that key, and still drops the old header values.
+    await call('PATCH', '/v1/llm-providers/moving', { headers: { 'x-extra': 'synthetic-header-value' } });
+    const rekeyed = await call('PATCH', '/v1/llm-providers/moving', { base_url: 'https://models.example.test/v1', api_key: 'synthetic-second-key' });
+    expect(rekeyed.json.data).toMatchObject({ has_key: true, header_names: [] });
+    expect(await stored()).toEqual([`llm/${id}/api-key`]);
+    expect(await platform.vault.get(`llm/${id}/api-key`)).toBe('synthetic-second-key');
+    expect((await call('DELETE', `/v1/llm-providers/${id}`)).status).toBe(200);
   });
 
   it('versions, drafts, deploys and schedules tasks', async () => {

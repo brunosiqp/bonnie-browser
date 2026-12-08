@@ -3,6 +3,7 @@ import type { HumanInterventionRequest } from '../../agent/interventions.js';
 import { LLM_PROVIDER_KINDS, type LlmProviderRecord } from '../../agent/llm-registry.js';
 import type { AgentRunRecord, WebTaskOutcome } from '../../agent/service.js';
 import { ApiError } from '../../errors.js';
+import { requireScope } from '../auth.js';
 import { defineRoute, type RouteDefinition } from '../route.js';
 
 const AGENT = 'Agent';
@@ -36,6 +37,8 @@ const ProviderSchema = z.object({
   api_key: z.string().max(4000).optional(),
   api_key_header: z.string().regex(/^[A-Za-z0-9-]+$/).max(100).optional(),
   headers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/).max(100), z.string().max(4000)).optional(),
+  /** Accept a base URL on loopback or a private network, for local model servers. */
+  allow_private_network: z.boolean().optional(),
   is_default: z.boolean().optional(),
 });
 
@@ -89,6 +92,7 @@ function provider(record: LlmProviderRecord): Record<string, unknown> {
     api_key_header: record.apiKeyHeader,
     header_names: record.headerNames,
     has_key: record.hasKey,
+    allow_private_network: record.allowPrivateNetwork,
     is_default: record.isDefault,
     created_at: record.createdAt,
     updated_at: record.updatedAt,
@@ -106,6 +110,7 @@ export function agentRoutes(): RouteDefinition[] {
       query: SessionQuerySchema,
       body: WebTaskSchema,
       handler: async ({ query, body, key }, context) => {
+        if (query.sessionId) requireScope(key, 'sessions:control');
         const { async: background, ...input } = body;
         const started = await context.agent.start(input, { sessionId: query.sessionId, apiKeyId: key?.id ?? null });
         if (background) {

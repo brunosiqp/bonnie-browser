@@ -7,13 +7,17 @@ import {
   ToolSessionQuerySchema,
 } from '../../schema/requests.js';
 import { htmlToMarkdown } from '../../tools/markdown.js';
+import type { ApiKeyRecord } from '../../store/store.js';
 import { delay } from '../../util/ids.js';
+import { requireScope } from '../auth.js';
 import { defineRoute, type ApiContext, type RouteDefinition } from '../route.js';
 import { validateUrl } from './control.js';
 
 const TAG = 'Tools';
 
 interface ToolPageOptions {
+  /** The calling API key. */
+  key: ApiKeyRecord | null;
   sessionId?: string;
   url?: string;
   /** Use a throw-away page that is closed afterwards and never becomes the active page. */
@@ -52,6 +56,8 @@ async function withToolPage<T>(
     }
   }
 
+  // Acting inside a session someone else started is session control, not just tool use.
+  requireScope(options.key, 'sessions:control');
   const session = context.engine.requireReady(options.sessionId);
   context.engine.touch(session.id);
   const controller = session.controller;
@@ -92,12 +98,13 @@ export function toolRoutes(): RouteDefinition[] {
       query: ToolSessionQuerySchema,
       body: FetchWebpageSchema.optional(),
       response: { contentTypes: ['text/html', 'text/markdown', 'text/plain'] },
-      handler: async ({ query, body, reply }, context) => {
+      handler: async ({ query, body, reply, key }, context) => {
         const input = body ?? {};
         const partial = input.return_partial_on_timeout ?? input.options?.return_partial_on_timeout ?? true;
         const result = await withToolPage(
           context,
           {
+            key,
             sessionId: query.sessionId,
             url: input.url,
             isolate: false,
@@ -140,7 +147,7 @@ export function toolRoutes(): RouteDefinition[] {
       query: ToolSessionQuerySchema,
       body: ToolScreenshotSchema.optional(),
       response: { contentTypes: ['image/png', 'image/jpeg'] },
-      handler: async ({ query, body, reply }, context) => {
+      handler: async ({ query, body, reply, key }, context) => {
         const input = body ?? {};
         if (input.s3_target_address) {
           throw ApiError.badRequest('s3_target_address is not supported; the image is returned in the response.');
@@ -148,7 +155,7 @@ export function toolRoutes(): RouteDefinition[] {
         const jpeg = input.image_quality !== undefined && input.image_quality < 100;
         const image = await withToolPage(
           context,
-          { sessionId: query.sessionId, url: input.url, isolate: true, partialOnTimeout: true },
+          { key, sessionId: query.sessionId, url: input.url, isolate: true, partialOnTimeout: true },
           async (controller, page) => {
             const resized = input.width !== undefined || input.height !== undefined;
             if (resized) {
@@ -198,11 +205,11 @@ export function toolRoutes(): RouteDefinition[] {
       query: ToolSessionQuerySchema,
       body: PagePdfSchema.optional(),
       response: { contentTypes: ['application/pdf'] },
-      handler: async ({ query, body, reply }, context) => {
+      handler: async ({ query, body, reply, key }, context) => {
         const { url, ...print } = body ?? {};
         const pdf = await withToolPage(
           context,
-          { sessionId: query.sessionId, url, isolate: true, partialOnTimeout: true },
+          { key, sessionId: query.sessionId, url, isolate: true, partialOnTimeout: true },
           async (controller, page) => {
             const { data } = await controller.send<{ data: string }>(
               page,

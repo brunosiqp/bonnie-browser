@@ -1,6 +1,6 @@
 {
   "name": "@bonnie/desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Bonnie Browser desktop application.",
   "license": "Apache-2.0",

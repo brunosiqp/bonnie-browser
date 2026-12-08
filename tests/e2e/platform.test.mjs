@@ -154,6 +154,14 @@ describe('embedded agent platform', () => {
     }
   });
 
+  test('the code sandbox runs on the app runtime and stays closed', async () => {
+    const ran = await api('POST', `/v1/tools/execute-code?sessionId=${created.json.data.id}`, { code: 'return { sum: 1 + 2, page: typeof page };' });
+    assert.equal(ran.json.data.status, 'completed', JSON.stringify(ran.json));
+    assert.equal(ran.json.data.result.sum, 3);
+    const escape = await api('POST', '/v1/tools/execute-code', { code: 'return typeof process + typeof require;' });
+    assert.equal(escape.json.data.result, 'undefinedundefined', JSON.stringify(escape.json));
+  });
+
   test('the dashboard lists the running session', async () => {
     await app.cmd({ type: 'open-internal', page: 'dashboard' });
     const page = await app.pageByUrl((url) => url.startsWith('bonnie://dashboard'));

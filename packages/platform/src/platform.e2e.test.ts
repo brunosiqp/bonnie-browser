@@ -142,7 +142,7 @@ describe.skipIf(!executable)('platform end to end (real browser)', () => {
     expect(platform.apiKey).toMatch(/^bk_/);
     expect(existsSync(path.join(dataDir, 'api-key'))).toBe(true);
     const health = await fetch(`${platform.url}/health`);
-    expect(await health.json()).toEqual({ status: 'ok', version: '0.1.0' });
+    expect(await health.json()).toEqual({ status: 'ok', version: '1.0.0' });
     expect((await fetch(`${platform.url}/v1/sessions`)).status).toBe(401);
   });
 

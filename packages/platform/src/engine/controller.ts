@@ -93,6 +93,18 @@ export class BrowserController {
     return [...this.pageMap.values()].filter((page) => !this.internalTargets.has(page.targetId));
   }
 
+  /** Asks the browser for the current address and title of every page; change events can lag or be missed. */
+  async refreshPages(): Promise<PageEntry[]> {
+    await Promise.all(
+      this.pages().map(async (page) => {
+        const answer = (await this.client.send('Target.getTargetInfo', { targetId: page.targetId }).catch(() => null)) as { targetInfo?: { url?: string; title?: string } } | null;
+        if (answer?.targetInfo?.url) page.url = answer.targetInfo.url;
+        if (typeof answer?.targetInfo?.title === 'string' && answer.targetInfo.title) page.title = answer.targetInfo.title;
+      }),
+    );
+    return this.pages();
+  }
+
   activePage(): PageEntry | undefined {
     return this.activeTargetId ? this.pageMap.get(this.activeTargetId) : undefined;
   }

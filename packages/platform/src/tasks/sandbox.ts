@@ -7,7 +7,10 @@ import { spawn } from 'node:child_process';
  * - the code runs in a separate V8 context that has no `require`, `process`,
  *   timers or network API, and where code generation from strings is off;
  * - no object of the host realm is ever handed to that context: requests and
- *   replies cross the boundary as JSON text only;
+ *   replies cross the boundary as JSON text only, and a refused dynamic import
+ *   fails with an error of that context;
+ * - the child locks its own `Error` stack trace hooks and drops `process.kill`,
+ *   `process.binding`, `require` and the like before any user code runs;
  * - the child process runs under the Node permission model (no file system,
  *   no child processes, no workers, no native add-ons, no network), with a
  *   memory cap, an empty environment and a hard deadline enforced by the parent.
@@ -48,6 +51,9 @@ const MAX_CALLS = 10_000;
 /** Evaluated inside the restricted context. Everything it creates belongs to that context. */
 const PRELUDE = String.raw`
 (() => {
+  'use strict';
+  // Call sites are never handed to the code.
+  Object.defineProperty(Error, 'prepareStackTrace', { value: undefined, writable: false, configurable: false });
   const queue = [];
   const waiting = new Map();
   const logs = [];
@@ -96,23 +102,43 @@ const PRELUDE = String.raw`
 `;
 
 /** The program of the child process. Plain CommonJS, passed on the command line. */
-const CHILD = String.raw`
+const CHILD = String.raw`'use strict';
 const vm = require('node:vm');
 const readline = require('node:readline');
+const exit = process.exit.bind(process);
+const lock = (target, key, value) => {
+  try { Object.defineProperty(target, key, { value, writable: false, configurable: false, enumerable: false }); } catch (error) {}
+};
+// Stack traces of this realm carry nothing and cannot be hooked.
+lock(Error, 'prepareStackTrace', undefined);
+lock(Error, 'stackTraceLimit', 0);
+// Nothing below needs these; they are gone before any user code runs.
+const denied = () => { throw new Error('Not available in the sandbox.'); };
+for (const name of ['kill', 'abort', 'exit', 'binding', '_linkedBinding', 'dlopen', 'chdir', 'getBuiltinModule', 'loadEnvFile', 'execve', 'send', 'disconnect', '_debugProcess', '_debugEnd', 'setuid', 'setgid', 'seteuid', 'setegid', 'setgroups', 'initgroups']) {
+  lock(process, name, denied);
+}
+lock(process, 'ppid', undefined);
+lock(process, 'mainModule', undefined);
+for (const name of ['require', 'module', 'exports', '__filename', '__dirname']) {
+  try { delete globalThis[name]; } catch (error) {}
+}
 const context = vm.createContext(Object.create(null), {
   codeGeneration: { strings: false, wasm: false },
   microtaskMode: 'afterEvaluate',
 });
+// Built in the restricted context, so a failed import hands out no object of this realm.
+const importError = vm.runInContext('(() => { const Failure = Error; return () => new Failure("Dynamic import is not available in the sandbox."); })()', context);
+const refuseImport = () => { throw importError(); };
 let slice = 2000;
 let finished = false;
 const emit = (message) => {
   if (finished) return;
   const last = message.type === 'done';
   finished = last;
-  process.stdout.write(JSON.stringify(message) + '\n', last ? () => process.exit(0) : undefined);
+  process.stdout.write(JSON.stringify(message) + '\n', last ? () => exit(0) : undefined);
 };
 const fail = (error) => emit({ type: 'done', ok: false, result: null, error, logs: [] });
-const run = (source) => vm.runInContext(source, context, { timeout: slice, filename: 'task-code.js' });
+const run = (source) => vm.runInContext(source, context, { timeout: slice, filename: 'task-code.js', importModuleDynamically: refuseImport });
 const pump = () => {
   const raw = run('__host.drain()');
   if (typeof raw !== 'string') return fail('The sandbox was tampered with.');
@@ -160,6 +186,8 @@ export function runSandboxed(options: SandboxOptions): Promise<SandboxResult> {
       [
         '--permission',
         '--disallow-code-generation-from-strings',
+        // Lets the child answer dynamic imports itself; it always refuses them.
+        '--experimental-vm-modules',
         `--max-old-space-size=${Math.max(32, Math.min(options.memoryMb ?? 128, 1024))}`,
         '-e',
         CHILD,

@@ -1,6 +1,6 @@
 {
   "name": "@bonnie/e2e",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "End-to-end tests that drive the built desktop app on a throwaway profile.",

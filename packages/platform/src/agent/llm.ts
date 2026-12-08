@@ -5,6 +5,8 @@
  * provider that replays scripted replies for deterministic tests.
  */
 
+import { SsrfError, checkTargetUrl, resolveTarget, safeRequest, type LookupFn, type TargetPolicy } from '../resources/ssrf.js';
+
 export interface LlmImage {
   mediaType: string;
   /** Base64 encoded bytes. */
@@ -60,6 +62,21 @@ export interface HttpProviderOptions {
   apiKeyHeader?: string;
   fetch?: typeof fetch;
   defaultMaxTokens?: number;
+  /**
+   * Accept a base URL on loopback or a private network (and plain `http`), as
+   * local model servers need. Off by default; metadata and link-local
+   * addresses are refused either way.
+   */
+  allowPrivateNetwork?: boolean;
+  /** Name resolution used for the address check. Defaults to the system resolver. */
+  lookup?: LookupFn;
+}
+
+const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+/** The outbound policy of a provider, shared by configuration time and request time checks. */
+export function providerTargetPolicy(allowPrivateNetwork: boolean): TargetPolicy {
+  return { allowPrivateTargets: allowPrivateNetwork };
 }
 
 async function postJson(
@@ -69,26 +86,45 @@ async function postJson(
   body: unknown,
   timeoutMs: number,
 ): Promise<Record<string, unknown>> {
-  const doFetch = options.fetch ?? fetch;
   const url = `${options.baseUrl.replace(/\/+$/, '')}${path}`;
-  let response: Response;
+  const policy = providerTargetPolicy(options.allowPrivateNetwork === true);
+  const request = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers, ...(options.headers ?? {}) },
+    body: JSON.stringify(body),
+  };
+  let status: number;
+  let raw: string;
   try {
-    response = await doFetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers, ...(options.headers ?? {}) },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    if (options.fetch) {
+      await resolveTarget(checkTargetUrl(url, policy), policy, options.lookup);
+      // A redirect would carry the key to a host that was not checked.
+      const response = await options.fetch(url, { ...request, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+      status = response.status;
+      raw = await response.text();
+    } else {
+      const response = await safeRequest(url, {
+        ...request,
+        timeoutMs,
+        policy,
+        lookup: options.lookup,
+        maxRedirects: 0,
+        maxBodyBytes: MAX_RESPONSE_BYTES,
+      });
+      status = response.status;
+      raw = response.body ?? '';
+    }
   } catch (error) {
+    if (error instanceof SsrfError) throw new LlmError(`The model service address was refused: ${error.message}`);
     // The message of a transport error never contains request headers.
     throw new LlmError(`The model request failed: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const raw = await response.text();
-  if (!response.ok) throw new LlmError(`The model service answered ${response.status}: ${raw.slice(0, 500)}`, response.status);
+  // The body of a failed answer is not repeated: it is whatever the configured address chose to send.
+  if (status < 200 || status > 299) throw new LlmError(`The model service answered with an error (HTTP ${status}).`, status);
   try {
     return JSON.parse(raw) as Record<string, unknown>;
   } catch {
-    throw new LlmError('The model service did not answer with JSON.', response.status);
+    throw new LlmError('The model service did not answer with JSON.', status);
   }
 }
 
