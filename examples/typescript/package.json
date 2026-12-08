@@ -1,0 +1,22 @@
+{
+  "name": "@bonnie/examples",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runnable TypeScript examples for the Bonnie platform.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "session": "node session-playwright.ts",
+    "scheduled-task": "node scheduled-task.ts",
+    "webhook": "node webhook-receiver.ts"
+  },
+  "dependencies": {
+    "@bonnie/sdk": "workspace:*",
+    "playwright-core": "^1.65.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

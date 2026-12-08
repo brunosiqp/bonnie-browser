@@ -234,7 +234,7 @@ function AddressField({ tab, focusSignal, onOverlay }: AddressProps): JSX.Elemen
   );
 }
 
-function TabPill({ tab, active, compact }: { tab: TabState; active: boolean; compact: boolean }): JSX.Element {
+function TabPill({ tab, active }: { tab: TabState; active: boolean; compact?: boolean }): JSX.Element {
   return (
     <div
       className={`tab${active ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}${tab.suspended ? ' is-suspended' : ''}`}
