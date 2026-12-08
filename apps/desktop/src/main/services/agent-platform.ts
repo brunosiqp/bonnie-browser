@@ -37,6 +37,15 @@ export async function startAgentPlatform(ctx: AppContext): Promise<Platform | nu
   ctx.platform = {
     info: () => ({ running: true, url: platform.url, apiKey: platform.apiKey, mcpCommand: cli }),
     sessions: () => platform.engine.list().length,
+    live: () =>
+      platform.engine
+        .list()
+        .filter((s) => s.phase !== 'terminated')
+        .map((s) => {
+          const page = s.controller?.activePage();
+          return { id: s.id, title: page?.title ?? '', url: page?.url ?? '', driver: s.driverName, phase: s.phase };
+        })
+        .reverse(),
     request: async (method, path, body) => {
       if (!path.startsWith('/')) throw new Error('The path must start with a slash.');
       const response = await platform.app.inject({

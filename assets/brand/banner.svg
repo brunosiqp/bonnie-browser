@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title desc">
+  <title id="title">Bonnie Browser</title>
+  <desc id="desc">A calm desktop browser with a built-in agent platform</desc>
+  <defs>
+    <linearGradient id="backdrop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16224f"/>
+      <stop offset="0.55" stop-color="#2a1d63"/>
+      <stop offset="1" stop-color="#47204f"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.12" cy="0.1" r="0.7">
+      <stop offset="0" stop-color="#3b6cf6" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3b6cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCoral" cx="0.95" cy="1" r="0.6">
+      <stop offset="0" stop-color="#ff7a59" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#ff7a59" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#3b6cf6"/>
+      <stop offset="0.55" stop-color="#7a4ff0"/>
+      <stop offset="1" stop-color="#ff7a59"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#backdrop)"/>
+  <rect width="1280" height="640" fill="url(#glowBlue)"/>
+  <rect width="1280" height="640" fill="url(#glowCoral)"/>
+
+  <!-- Oversized echo of the ring from the mark, cropped by the right edge. -->
+  <circle cx="1150" cy="560" r="300" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="120"/>
+  <circle cx="1150" cy="560" r="70" fill="#ffffff" fill-opacity="0.06"/>
+
+  <!-- The mark, same geometry as icon.svg at a quarter of its size. -->
+  <g transform="translate(104 192) scale(0.25)">
+    <rect x="64" y="64" width="896" height="896" rx="212" fill="url(#tile)"/>
+    <rect x="64" y="64" width="896" height="896" rx="212" fill="url(#sheen)"/>
+    <rect x="300" y="228" width="108" height="568" rx="54" fill="#ffffff"/>
+    <circle cx="548" cy="606" r="190" fill="none" stroke="#ffffff" stroke-width="108"/>
+    <circle cx="548" cy="606" r="44" fill="#ffffff"/>
+  </g>
+
+  <g font-family="'Segoe UI', system-ui, Roboto, 'Noto Sans', 'Liberation Sans', Arial, sans-serif" fill="#ffffff">
+    <text x="400" y="322" font-size="84" font-weight="700" letter-spacing="-1.5">Bonnie Browser</text>
+    <text x="404" y="380" font-size="28" font-weight="400" fill-opacity="0.86">A calm desktop browser with a built-in agent platform</text>
+  </g>
+</svg>

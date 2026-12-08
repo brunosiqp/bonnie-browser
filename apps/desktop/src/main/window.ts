@@ -764,10 +764,20 @@ export class BrowserWindowController {
         return wc?.executeJavaScript(PIP_SCRIPT, true).catch(() => undefined);
       case 'share':
         return this.shareMenu(command.x, command.y);
+      case 'agent-focus':
+        return this.ctx.focusAgentSession(String(command.id), this);
     }
   }
 
   private sidebarData(panel: SidebarPanel): SidebarItem[] {
+    if (panel === 'agent') {
+      return (this.ctx.platform?.live() ?? []).map((s) => ({
+        id: s.id,
+        title: s.title || s.url || 'New session',
+        url: s.url,
+        detail: s.phase === 'ready' ? (s.driver === 'electron-tab' ? 'Visible window' : 'Isolated browser') : 'Starting',
+      }));
+    }
     const { store } = this.ctx.profileData;
     const tree = (parentId: string): SidebarItem[] =>
       store.bookmarks.children(parentId).map((node) => ({

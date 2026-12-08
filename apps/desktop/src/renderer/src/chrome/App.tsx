@@ -436,10 +436,27 @@ function SidebarData({ panel, refreshKey }: { panel: SidebarPanel; refreshKey: s
 }
 
 function AgentPanel(): JSX.Element {
+  const [sessions, setSessions] = useState<SidebarItem[]>([]);
+  useEffect(() => {
+    const load = (): void => void cmd<SidebarItem[]>({ type: 'sidebar-data', panel: 'agent' }).then(setSessions).catch(() => undefined);
+    load();
+    const timer = setInterval(load, 2500);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <>
-      <div className="side-heading">Agent</div>
-      <div className="side-hint">Sessions your agents run appear in the dashboard, where you can watch them live and take control.</div>
+      <div className="side-heading">Agent sessions</div>
+      {sessions.length === 0 ? (
+        <div className="side-hint">No sessions are running. Sessions your agents start appear here, apart from your own browsing.</div>
+      ) : (
+        sessions.map((session) => (
+          <button key={session.id} className="side-item" title={session.url} onClick={() => void cmd({ type: 'agent-focus', id: session.id })}>
+            <Icon name="agent" size={14} />
+            <span className="side-item-title">{session.title}</span>
+            <span className="side-item-detail">{session.detail}</span>
+          </button>
+        ))
+      )}
       <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page: 'dashboard' })}>
         <Icon name="external" size={13} /> Open Agent Dashboard
       </button>

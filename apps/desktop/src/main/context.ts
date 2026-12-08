@@ -30,6 +30,8 @@ export interface DataLayer {
 export interface PlatformHooks {
   info(): PlatformInfo;
   sessions(): number;
+  /** Sessions that are starting or running, newest first. */
+  live(): { id: string; title: string; url: string; driver: string; phase: string }[];
   request(method: string, path: string, body: unknown): Promise<unknown>;
 }
 
@@ -342,6 +344,15 @@ export class AppContext {
   platformStatus(): { running: boolean; url: string; sessions: number } {
     const info = this.platform?.info();
     return { running: info?.running ?? false, url: info?.url ?? '', sessions: this.platform?.sessions() ?? 0 };
+  }
+
+  /** Brings the window of a visible agent session to the front; opens the dashboard otherwise. */
+  focusAgentSession(id: string, fallback: BrowserWindowController): void {
+    const owner = [...this.windows].find((w) => w.agentId === id);
+    if (owner) {
+      if (owner.win.isMinimized()) owner.win.restore();
+      owner.win.focus();
+    } else fallback.openInternal('dashboard');
   }
 
   platformInfo(): PlatformInfo {

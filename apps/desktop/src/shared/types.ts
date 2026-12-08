@@ -129,7 +129,8 @@ export type UiCommand =
   | { type: 'reading-toggle'; id: string; read: boolean }
   | { type: 'reader' }
   | { type: 'pip' }
-  | { type: 'share'; x: number; y: number };
+  | { type: 'share'; x: number; y: number }
+  | { type: 'agent-focus'; id: string };
 
 export interface SidebarItem {
   id: string;
