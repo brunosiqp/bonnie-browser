@@ -1,20 +1,31 @@
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { FileKeyProvider, Vault } from '@bonnie/vault';
 import type { FastifyInstance } from 'fastify';
+import type { ComputerUseAdapter } from './agent/computer-use.js';
+import { InterventionRegistry } from './agent/interventions.js';
+import { LlmRegistry } from './agent/llm-registry.js';
+import type { LlmProvider } from './agent/llm.js';
+import { AgentService } from './agent/service.js';
 import { ApiKeyService, parseCompatHeaders, type ApiKeyInput } from './api/auth.js';
 import { checkRequestOrigin, type OriginPolicy } from './api/guards.js';
 import { RateLimiter } from './api/rate-limit.js';
 import type { ApiContext } from './api/route.js';
 import { allRoutes, buildApiServer } from './api/server.js';
+import { Db, NOOP_EVENT_SINK, type EventSink } from './automation/db.js';
 import { ChromiumProcDriver, type ChromiumProcDriverOptions } from './engine/chromium-proc.js';
 import type { SessionDriver } from './engine/driver.js';
 import { SessionEngine } from './engine/engine.js';
 import { CdpGateway, rejectUpgrade } from './gateway/gateway.js';
+import type { OtpInbox } from './identities/otp-inbox.js';
+import { IdentityService } from './identities/service.js';
 import { LiveView, type LiveViewOptions } from './liveview/liveview.js';
 import type { VideoEncoder } from './recording/encoder.js';
 import type { FrameFilter } from './recording/recorder.js';
 import { RecordingService } from './recording/service.js';
 import type { PlatformSessionDefaults } from './schema/session-config.js';
 import { Store } from './store/store.js';
+import { TaskService } from './tasks/service.js';
 import { SessionTokenService } from './tokens/session-tokens.js';
 
 export const PLATFORM_VERSION = '0.1.0';
@@ -56,6 +67,20 @@ export interface PlatformOptions {
   /** Runs before each recorded frame is written; see `FrameFilter`. */
   frameFilter?: FrameFilter;
   liveView?: LiveViewOptions;
+  /**
+   * Vault for credentials, browser state of identities and provider keys.
+   * Defaults to `<dataDir>/vault.json` with its key in `<dataDir>/vault.key`.
+   */
+  vault?: Vault;
+  /** Receives platform events such as `identity.needs_attention` and `task.completed`. */
+  events?: EventSink;
+  /** Language model providers registered in code, by name. The first one is the default. */
+  llmProviders?: Record<string, LlmProvider>;
+  computerUseAdapters?: Record<string, ComputerUseAdapter>;
+  /** Sources of one-time codes an auth flow can refer to with `otp_inbox.provider`. */
+  otpInboxes?: Record<string, OtpInbox>;
+  /** Run due task schedules. Defaults to true. */
+  scheduler?: boolean;
 }
 
 export interface Platform {
@@ -77,6 +102,11 @@ export interface Platform {
   readonly tokens: SessionTokenService;
   readonly apiKeys: ApiKeyService;
   readonly store: Store;
+  readonly vault: Vault;
+  readonly llm: LlmRegistry;
+  readonly identities: IdentityService;
+  readonly agent: AgentService;
+  readonly tasks: TaskService;
   readonly app: FastifyInstance;
 }
 
@@ -115,6 +145,26 @@ export function createPlatform(options: PlatformOptions): Platform {
   const gateway = new CdpGateway({ engine, tokens, apiKeys });
   const liveView = new LiveView({ engine, tokens }, options.liveView);
 
+  const db = new Db(store.database);
+  const events = options.events ?? NOOP_EVENT_SINK;
+  const vault =
+    options.vault ??
+    new Vault(path.join(store.paths.root, 'vault.json'), new FileKeyProvider(path.join(store.paths.root, 'vault.key')));
+  const interventions = new InterventionRegistry(events);
+  const llm = new LlmRegistry(db, vault);
+  for (const [name, provider] of Object.entries(options.llmProviders ?? {})) llm.register(name, provider);
+  const identities = new IdentityService({ db, store, engine, vault, events, interventions, otpInboxes: options.otpInboxes });
+  const agent = new AgentService({
+    db,
+    engine,
+    llm,
+    identities,
+    interventions,
+    events,
+    computerUseAdapters: options.computerUseAdapters,
+  });
+  const tasks = new TaskService({ db, engine, llm, identities, interventions, events });
+
   const originPolicy: OriginPolicy = {
     allowedHosts: options.allowedHosts ?? [],
     allowedOrigins: options.allowedOrigins ?? [],
@@ -127,6 +177,10 @@ export function createPlatform(options: PlatformOptions): Platform {
     gateway,
     liveView,
     recordings,
+    llm,
+    identities,
+    agent,
+    tasks,
     version: PLATFORM_VERSION,
     routes: allRoutes(),
   };
@@ -162,15 +216,19 @@ export function createPlatform(options: PlatformOptions): Platform {
       await engine.recover();
       await app.listen({ port, host });
       port = (app.server.address() as AddressInfo).port;
+      if (options.scheduler !== false) tasks.startScheduler();
       started = true;
     },
     stop(): Promise<void> {
       stopping ??= (async () => {
+        tasks.stopScheduler();
         await engine.terminateAll('platform_stopped');
+        await tasks.idle();
         gateway.closeAll();
         liveView.closeAll();
         await app.close();
         store.close();
+        await vault.close().catch(() => undefined);
       })();
       return stopping;
     },
@@ -191,6 +249,11 @@ export function createPlatform(options: PlatformOptions): Platform {
     tokens,
     apiKeys,
     store,
+    vault,
+    llm,
+    identities,
+    agent,
+    tasks,
     app,
   };
 }

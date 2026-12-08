@@ -91,3 +91,46 @@ export {
 
 // Tools
 export { htmlToMarkdown } from './tools/markdown.js';
+
+// Automation
+export { NOOP_EVENT_SINK, type EventSink } from './automation/db.js';
+export { PageDriver, StepError, type Target } from './automation/page-driver.js';
+
+// Identities
+export { IdentityService, type AuthenticationResult, type CreateIdentityInput } from './identities/service.js';
+export { LoginExecutor, type LoginOutcome } from './identities/login-executor.js';
+export { HttpOtpInbox, type OtpInbox, type OtpRequest } from './identities/otp-inbox.js';
+export type { ApplicationRecord, AuthFlowRecord, Credential, IdentityRecord, LoginConfig } from './identities/model.js';
+
+// Agent
+export {
+  ChatCompletionsProvider,
+  LlmError,
+  MessagesProvider,
+  MockProvider,
+  type HttpProviderOptions,
+  type LlmMessage,
+  type LlmProvider,
+  type LlmRequest,
+  type LlmResponse,
+} from './agent/llm.js';
+export { LLM_PROVIDER_KINDS, LlmRegistry, type LlmProviderInput, type LlmProviderRecord } from './agent/llm-registry.js';
+export { runAgent, type AgentAction, type AgentRunResult } from './agent/agent.js';
+export { AgentService, type WebTaskInput, type WebTaskOutcome } from './agent/service.js';
+export { InterventionRegistry, type HumanInterventionRequest } from './agent/interventions.js';
+export { MockComputerUseAdapter, type ComputerUseAction, type ComputerUseAdapter } from './agent/computer-use.js';
+
+// Tasks
+export { TaskService, type RunOptions } from './tasks/service.js';
+export {
+  TaskDefinitionSchema,
+  TaskStepSchema,
+  type SiteActionRecord,
+  type TaskDefinition,
+  type TaskExecutionRecord,
+  type TaskRecord,
+  type TaskStep,
+} from './tasks/model.js';
+export { runSandboxed, type SandboxOptions, type SandboxResult } from './tasks/sandbox.js';
+export { nextCronTime, parseCron } from './tasks/cron.js';
+export { evaluateExpression, renderTemplate } from './tasks/expr.js';
