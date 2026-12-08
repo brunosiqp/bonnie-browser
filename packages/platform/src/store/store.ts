@@ -159,6 +159,15 @@ export class Store {
     return row.user_version;
   }
 
+  /** The underlying connection, for modules that own their tables (`ensureSchema(db)`). */
+  get database(): DatabaseSync {
+    return this.db;
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;

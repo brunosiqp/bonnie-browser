@@ -39,6 +39,16 @@ function installExitHook(): void {
   });
 }
 
+/** Chromium only honours the last `--disable-features`; fold repeated switches into the first one. */
+function mergeFeatureSwitches(args: string[]): string[] {
+  const prefix = '--disable-features=';
+  const features = args.filter((arg) => arg.startsWith(prefix)).flatMap((arg) => arg.slice(prefix.length).split(','));
+  if (features.length === 0) return args;
+  const merged = `${prefix}${[...new Set(features.filter(Boolean))].join(',')}`;
+  const first = args.findIndex((arg) => arg.startsWith(prefix));
+  return args.flatMap((arg, index) => (index === first ? [merged] : arg.startsWith(prefix) ? [] : [arg]));
+}
+
 export function buildChromiumArgs(options: DriverLaunchOptions, extra: string[] = []): string[] {
   const args = [
     '--remote-debugging-port=0',
@@ -66,7 +76,7 @@ export function buildChromiumArgs(options: DriverLaunchOptions, extra: string[] 
   if (options.disableWebSecurity) args.push('--disable-web-security', '--disable-site-isolation-trials');
   args.push(...extra, ...(options.extraArgs ?? []));
   args.push('about:blank');
-  return args;
+  return mergeFeatureSwitches(args);
 }
 
 async function readDevToolsActivePort(

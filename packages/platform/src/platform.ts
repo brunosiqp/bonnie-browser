@@ -13,6 +13,8 @@ import { LiveView, type LiveViewOptions } from './liveview/liveview.js';
 import type { VideoEncoder } from './recording/encoder.js';
 import type { FrameFilter } from './recording/recorder.js';
 import { RecordingService } from './recording/service.js';
+import type { EventBus } from './resources/event-bus.js';
+import { Resources, type ResourcesOptions } from './resources/resources.js';
 import type { PlatformSessionDefaults } from './schema/session-config.js';
 import { Store } from './store/store.js';
 import { SessionTokenService } from './tokens/session-tokens.js';
@@ -56,6 +58,8 @@ export interface PlatformOptions {
   /** Runs before each recorded frame is written; see `FrameFilter`. */
   frameFilter?: FrameFilter;
   liveView?: LiveViewOptions;
+  /** Webhooks, batches, volumes, extensions, certificates and the other resource modules. */
+  resources?: ResourcesOptions;
 }
 
 export interface Platform {
@@ -74,6 +78,9 @@ export interface Platform {
   readonly gateway: CdpGateway;
   readonly liveView: LiveView;
   readonly recordings: RecordingService;
+  readonly resources: Resources;
+  /** Event bus: publish platform events and coordinate through named signals. */
+  readonly events: EventBus;
   readonly tokens: SessionTokenService;
   readonly apiKeys: ApiKeyService;
   readonly store: Store;
@@ -112,6 +119,10 @@ export function createPlatform(options: PlatformOptions): Platform {
     encoder: options.videoEncoder,
     frameFilter: options.frameFilter,
   });
+  const resources = new Resources(
+    { store, engine, apiKeys, maxConcurrentSessions: options.maxConcurrentSessions ?? 10 },
+    options.resources,
+  );
   const gateway = new CdpGateway({ engine, tokens, apiKeys });
   const liveView = new LiveView({ engine, tokens }, options.liveView);
 
@@ -127,6 +138,7 @@ export function createPlatform(options: PlatformOptions): Platform {
     gateway,
     liveView,
     recordings,
+    resources,
     version: PLATFORM_VERSION,
     routes: allRoutes(),
   };
@@ -163,12 +175,15 @@ export function createPlatform(options: PlatformOptions): Platform {
       await app.listen({ port, host });
       port = (app.server.address() as AddressInfo).port;
       started = true;
+      await resources.start(`http://${formatHost(host)}:${port}`);
     },
     stop(): Promise<void> {
       stopping ??= (async () => {
         await engine.terminateAll('platform_stopped');
         gateway.closeAll();
         liveView.closeAll();
+        // Releases the callers blocked on an event before the server waits for them.
+        await resources.stop();
         await app.close();
         store.close();
       })();
@@ -188,6 +203,8 @@ export function createPlatform(options: PlatformOptions): Platform {
     gateway,
     liveView,
     recordings,
+    resources,
+    events: resources.events,
     tokens,
     apiKeys,
     store,

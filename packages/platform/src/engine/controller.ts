@@ -54,6 +54,7 @@ export class BrowserController {
 
   private readonly frameListeners = new Set<FrameListener>();
   private readonly pageEventListeners = new Set<PageEventListener>();
+  private readonly pageAttachedListeners = new Set<(page: PageEntry) => void | Promise<void>>();
   private readonly activeChangeListeners = new Set<(page: PageEntry | undefined) => void>();
   private screencastTargetId: string | null = null;
   private lastFrame: ScreencastFrame | null = null;
@@ -110,6 +111,26 @@ export class BrowserController {
   onPageEvent(listener: PageEventListener): () => void {
     this.pageEventListeners.add(listener);
     return () => this.pageEventListeners.delete(listener);
+  }
+
+  /** Runs for every page attached from now on, before it becomes the active page. */
+  onPageAttached(listener: (page: PageEntry) => void | Promise<void>): () => void {
+    this.pageAttachedListeners.add(listener);
+    return () => this.pageAttachedListeners.delete(listener);
+  }
+
+  /**
+   * Assigns local files to an `<input type="file">` found by a CSS selector,
+   * without opening the file chooser.
+   */
+  async setFileInputFiles(page: PageEntry, selector: string, files: string[]): Promise<void> {
+    const { root } = await this.send<{ root: { nodeId: number } }>(page, 'DOM.getDocument', { depth: 0 });
+    const { nodeId } = await this.send<{ nodeId: number }>(page, 'DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector,
+    });
+    if (!nodeId) throw new ApiError(404, `No element matches the selector ${JSON.stringify(selector)}.`);
+    await this.send(page, 'DOM.setFileInputFiles', { nodeId, files });
   }
 
   send<T = Record<string, unknown>>(
@@ -393,6 +414,7 @@ export class BrowserController {
         const domains = ['Page.enable', 'Runtime.enable'];
         if (this.options.trace) domains.push('Network.enable', 'Log.enable');
         await Promise.all(domains.map((method) => this.send(page, method).catch(() => undefined)));
+        for (const listener of [...this.pageAttachedListeners]) await Promise.resolve(listener(page)).catch(() => undefined);
         if (!this.internalTargets.has(targetId)) this.setActive(targetId);
       } catch {
         // The target closed before it could be attached.
