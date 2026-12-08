@@ -144,4 +144,26 @@ describe('daily browsing', () => {
     const suggestions = await app.cmd({ type: 'suggest', text: 'secret-visit' });
     assert.equal(suggestions.some((s) => s.kind === 'history'), false);
   });
+
+  test('a second profile runs apart from the first one', async () => {
+    await app.cmd({ type: 'open-internal', page: 'settings' });
+    const settings = await app.pageByUrl((url) => url.startsWith('bonnie://settings'));
+    await until(() => settings.evaluate(() => Boolean(window.bonniePage)), { label: 'page bridge' });
+    const created = await settings.evaluate(() => window.bonniePage.call('profiles.create', 'Work'));
+    assert.match(created.id, /^work-[0-9a-f]{6}$/);
+    const other = await launchApp({ userData, args: [`--profile=${created.id}`] });
+    try {
+      const state = await other.state();
+      assert.equal(state.profile.name, 'Work');
+      assert.equal(state.tabs.length, 1);
+      const suggestions = await other.cmd({ type: 'suggest', text: 'Page' });
+      assert.equal(suggestions.some((s) => s.kind === 'history' || s.kind === 'bookmark'), false);
+    } finally {
+      await other.close();
+    }
+    const listed = await settings.evaluate(() => window.bonniePage.call('profiles.list'));
+    assert.deepEqual(listed.map((p) => p.name), ['Personal', 'Work']);
+    await settings.evaluate((id) => window.bonniePage.call('profiles.remove', id), created.id);
+    assert.equal((await settings.evaluate(() => window.bonniePage.call('profiles.list'))).length, 1);
+  });
 });

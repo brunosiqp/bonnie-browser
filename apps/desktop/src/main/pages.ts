@@ -1,3 +1,4 @@
+import { createProfile, listProfiles, openProfile, removeProfile, renameProfile } from './services/profiles';
 import {
   exportBookmarksHtml,
   importChromiumBookmarksJson,
@@ -176,6 +177,15 @@ export function registerPageBridge(ctx: AppContext): void {
       ctx.setPref(key, value);
       if (key === 'blocking' && value) void ctx.network.ensureEngine();
     },
+
+    'profiles.list': () => listProfiles(),
+    'profiles.create': ([name]) => createProfile(str(name, 80)),
+    'profiles.rename': ([id, name]) => {
+      renameProfile(str(id, 64), str(name, 80));
+      ctx.broadcast();
+    },
+    'profiles.open': ([id]) => openProfile(str(id, 64)),
+    'profiles.remove': ([id]) => removeProfile(str(id, 64)),
 
     'import.run': ([id]) => {
       const profile = locateChromiumProfiles().find((p) => p.path === id);

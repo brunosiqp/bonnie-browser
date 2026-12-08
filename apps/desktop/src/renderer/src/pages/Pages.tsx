@@ -313,6 +313,60 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 
 const ACCENTS = ['#0a84ff', '#7a4ff0', '#ff7a59', '#e5484d', '#d9822b', '#46a758', '#12a594', '#8e8e93'];
 
+interface ProfileEntry {
+  id: string;
+  name: string;
+  current: boolean;
+}
+
+function ProfilesCard(): JSX.Element {
+  const [profiles, reload] = useData<ProfileEntry[]>('profiles.list');
+  const [name, setName] = useState('');
+  const [status, setStatus] = useState('');
+  const fail = (error: Error): void => setStatus(error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+  const create = (): void => {
+    void call<ProfileEntry>('profiles.create', name)
+      .then((profile) => {
+        setName('');
+        setStatus(`Created ${profile.name}.`);
+        reload();
+      })
+      .catch(fail);
+  };
+  return (
+    <section className="card" id="profiles">
+      <h2>Profiles</h2>
+      <p className="note">Each profile keeps its own history, bookmarks, passwords, cookies and extensions, and opens in its own windows.</p>
+      {(profiles ?? []).map((profile) => (
+        <Row key={profile.id} label={profile.name} hint={profile.current ? 'This window' : undefined}>
+          {!profile.current && (
+            <button className="button button-quiet" onClick={() => void call('profiles.open', profile.id).catch(fail)}>
+              Open
+            </button>
+          )}
+          {!profile.current && profile.id !== 'default' && (
+            <button
+              className="button button-quiet"
+              onClick={() => {
+                if (confirm(`Remove the profile “${profile.name}” and everything stored in it? This cannot be undone.`)) void call('profiles.remove', profile.id).then(reload).catch(fail);
+              }}
+            >
+              Remove
+            </button>
+          )}
+        </Row>
+      ))}
+      <div className="inline-form">
+        <input className="search" placeholder="New profile name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && create()} />
+        <button className="button" disabled={!name.trim()} onClick={create}>
+          Add Profile
+        </button>
+      </div>
+      {status && <p className="note">{status}</p>}
+    </section>
+  );
+}
+
 export function SettingsPage(): JSX.Element | null {
   const [data, reload] = useData<SettingsData>('settings.get');
   const [status, setStatus] = useState('');
@@ -344,6 +398,8 @@ export function SettingsPage(): JSX.Element | null {
         </Row>
         {status && <p className="note">{status}</p>}
       </section>
+
+      <ProfilesCard />
 
       <section className="card">
         <h2>Appearance</h2>

@@ -2,11 +2,14 @@ import { app, protocol } from 'electron';
 import { join } from 'node:path';
 import { INTERNAL_SCHEME } from '../shared/types';
 import { startAgentPlatform } from './services/agent-platform';
+import { selectProfileFromArgv } from './services/profiles';
 import { AppContext } from './context';
 
 const customUserData = process.env['BONNIE_USER_DATA'];
 if (customUserData) app.setPath('userData', customUserData);
 else if (!app.isPackaged) app.setPath('userData', join(app.getPath('appData'), 'Bonnie Browser Dev'));
+
+selectProfileFromArgv(process.argv);
 
 app.setName('Bonnie');
 app.setAppUserModelId('io.github.brunosiqp.bonnie');

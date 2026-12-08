@@ -2,6 +2,7 @@ import { app, ipcMain, nativeTheme, session, type Session, type WebContents } fr
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { currentProfile } from './services/profiles';
 import type { PlatformInfo } from '../shared/page-api';
 import { defaultUiSettings, type Suggestion, type ThemeMode, type UiCommand, type UiSettings } from '../shared/types';
 import { ProfileData } from './data';
@@ -212,7 +213,7 @@ export class AppContext {
   }
 
   profile(): { id: string; name: string } {
-    return { id: 'default', name: 'Personal' };
+    return currentProfile();
   }
 
   profileSession(): Session {
