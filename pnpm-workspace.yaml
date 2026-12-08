@@ -1,0 +1,8 @@
+﻿packages:
+  - apps/*
+  - packages/*
+  - tests/*
+  - spikes
+onlyBuiltDependencies:
+  - electron
+  - esbuild

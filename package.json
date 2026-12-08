@@ -1,0 +1,25 @@
+{
+  "name": "bonnie-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A desktop browser for people and for their agents.",
+  "license": "Apache-2.0",
+  "author": "brunosiqp",
+  "repository": "github:brunosiqp/bonnie-browser",
+  "packageManager": "pnpm@12.26.0",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "pnpm --filter @bonnie/desktop dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}
