@@ -1,0 +1,34 @@
+{
+  "name": "@bonnie/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bonnie Browser desktop application.",
+  "license": "Apache-2.0",
+  "author": "brunosiqp",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@bonnie/browser-core": "workspace:*",
+    "@bonnie/platform": "workspace:*",
+    "@bonnie/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "latest",
+    "electron": "^45.6.1",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

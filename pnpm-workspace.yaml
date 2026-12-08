@@ -3,6 +3,7 @@
   - packages/*
   - tests/*
   - spikes
+  - tools/*
 onlyBuiltDependencies:
   - electron
   - esbuild

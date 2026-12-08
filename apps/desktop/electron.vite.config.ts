@@ -1,0 +1,37 @@
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'electron-vite';
+import { resolve } from 'node:path';
+
+const workspace = ['@bonnie/browser-core', '@bonnie/platform', '@bonnie/vault'];
+
+export default defineConfig({
+  main: {
+    build: {
+      externalizeDeps: { exclude: workspace },
+      rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts') } },
+    },
+  },
+  preload: {
+    build: {
+      rollupOptions: {
+        input: {
+          ui: resolve(__dirname, 'src/preload/ui.ts'),
+          page: resolve(__dirname, 'src/preload/page.ts'),
+        },
+        output: { format: 'cjs', entryFileNames: '[name].js' },
+      },
+    },
+  },
+  renderer: {
+    root: resolve(__dirname, 'src/renderer'),
+    plugins: [react()],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          pages: resolve(__dirname, 'src/renderer/pages.html'),
+        },
+      },
+    },
+  },
+});

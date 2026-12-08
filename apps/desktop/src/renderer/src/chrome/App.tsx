@@ -1,0 +1,613 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import type { BonnieUiApi, SidebarPanel, Suggestion, TabState, UiCommand, WindowState } from '../../../shared/types';
+import { Icon, type IconName } from '../icons';
+
+declare global {
+  interface Window {
+    bonnie: BonnieUiApi;
+  }
+}
+
+const cmd = <T = unknown,>(command: UiCommand): Promise<T> => window.bonnie.cmd<T>(command);
+
+function hostOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'file:' ? decodeURIComponent(u.pathname.split('/').pop() ?? url) : u.host.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+function IconButton(props: {
+  icon: IconName;
+  title: string;
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  disabled?: boolean;
+  active?: boolean;
+  filled?: boolean;
+}): JSX.Element {
+  return (
+    <button
+      className={`icon-button${props.active ? ' is-active' : ''}`}
+      title={props.title}
+      aria-label={props.title}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} filled={props.filled} />
+    </button>
+  );
+}
+
+function Favicon({ tab }: { tab: TabState }): JSX.Element {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (tab.loading) return <span className="spinner" aria-label="Loading" />;
+  if (tab.favicon && failed !== tab.favicon) {
+    return <img className="favicon" src={tab.favicon} alt="" onError={() => setFailed(tab.favicon)} />;
+  }
+  return (
+    <span className="favicon favicon-fallback">
+      <Icon name={tab.security === 'internal' ? 'star' : 'globe'} size={13} />
+    </span>
+  );
+}
+
+function WindowControls({ state }: { state: WindowState }): JSX.Element {
+  const act = (action: 'minimize' | 'maximize' | 'close') => () => void cmd({ type: 'window', action });
+  if (state.settings.windowControls === 'mac') {
+    return (
+      <div className={`traffic${state.focused ? '' : ' is-blurred'}`}>
+        <button className="traffic-dot traffic-close" title="Close" aria-label="Close window" onClick={act('close')} />
+        <button className="traffic-dot traffic-min" title="Minimize" aria-label="Minimize window" onClick={act('minimize')} />
+        <button className="traffic-dot traffic-max" title="Zoom" aria-label="Maximize window" onClick={act('maximize')} />
+      </div>
+    );
+  }
+  return (
+    <div className="caption-buttons">
+      <button title="Minimize" aria-label="Minimize window" onClick={act('minimize')}>
+        <Icon name="minimize" size={14} />
+      </button>
+      <button title="Maximize" aria-label="Maximize window" onClick={act('maximize')}>
+        <Icon name="maximize" size={12} />
+      </button>
+      <button className="caption-close" title="Close" aria-label="Close window" onClick={act('close')}>
+        <Icon name="close" size={14} />
+      </button>
+    </div>
+  );
+}
+
+interface AddressProps {
+  tab: TabState;
+  focusSignal: number;
+  onOverlay: (on: boolean) => void;
+}
+
+function AddressField({ tab, focusSignal, onOverlay }: AddressProps): JSX.Element {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const [items, setItems] = useState<Suggestion[]>([]);
+  const [selected, setSelected] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const requestId = useRef(0);
+
+  const begin = useCallback(() => {
+    setText(tab.displayUrl);
+    setEditing(true);
+    setItems([]);
+    setSelected(-1);
+    requestAnimationFrame(() => inputRef.current?.select());
+  }, [tab.displayUrl]);
+
+  const end = useCallback(() => {
+    setEditing(false);
+    setItems([]);
+    onOverlay(false);
+  }, [onOverlay]);
+
+  useEffect(() => {
+    if (focusSignal > 0) begin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSignal]);
+
+  useEffect(() => {
+    end();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.id]);
+
+  const update = (value: string): void => {
+    setText(value);
+    setSelected(-1);
+    const id = ++requestId.current;
+    if (!value.trim()) {
+      setItems([]);
+      onOverlay(false);
+      return;
+    }
+    void cmd<Suggestion[]>({ type: 'suggest', text: value }).then((result) => {
+      if (id !== requestId.current) return;
+      setItems(result);
+      onOverlay(result.length > 0);
+    });
+  };
+
+  const go = (suggestion?: Suggestion): void => {
+    if (suggestion?.kind === 'tab' && suggestion.tabId) void cmd({ type: 'tab-activate', id: suggestion.tabId });
+    else void cmd({ type: 'navigate', input: suggestion ? suggestion.url : text });
+    end();
+  };
+
+  const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') go(items[selected]);
+    else if (event.key === 'Escape') {
+      end();
+      void cmd({ type: 'find-stop' });
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (items.length === 0) return;
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      setSelected((current) => {
+        const next = current + delta;
+        if (next < -1) return items.length - 1;
+        return next >= items.length ? -1 : next;
+      });
+    }
+  };
+
+  const securityIcon: IconName = tab.security === 'secure' ? 'lock' : tab.security === 'insecure' ? 'warn' : 'search';
+  return (
+    <div className={`address${editing ? ' is-editing' : ''}`}>
+      {editing ? (
+        <>
+          <span className="address-icon">
+            <Icon name="search" size={13} />
+          </span>
+          <input
+            ref={inputRef}
+            className="address-input"
+            value={text}
+            spellCheck={false}
+            placeholder="Search or enter website name"
+            aria-label="Address and search"
+            onChange={(e) => update(e.target.value)}
+            onKeyDown={onKey}
+            onBlur={() => setTimeout(end, 120)}
+          />
+        </>
+      ) : (
+        <button className="address-display" onClick={begin} aria-label="Address and search">
+          {tab.displayUrl ? (
+            <>
+              <span className={`address-icon security-${tab.security}`}>
+                <Icon name={securityIcon} size={12} />
+              </span>
+              <span className="address-host">{hostOf(tab.displayUrl)}</span>
+            </>
+          ) : (
+            <>
+              <span className="address-icon">
+                <Icon name="search" size={13} />
+              </span>
+              <span className="address-placeholder">Search or enter website name</span>
+            </>
+          )}
+        </button>
+      )}
+      {!editing && tab.displayUrl && (
+        <button
+          className="address-action"
+          title={tab.loading ? 'Stop' : 'Reload'}
+          aria-label={tab.loading ? 'Stop loading' : 'Reload page'}
+          onClick={() => void cmd({ type: tab.loading ? 'stop' : 'reload' })}
+        >
+          <Icon name={tab.loading ? 'stop' : 'reload'} size={13} />
+        </button>
+      )}
+      {editing && items.length > 0 && (
+        <div className="suggestions" role="listbox">
+          {items.map((item, index) => (
+            <button
+              key={`${item.kind}-${item.url}-${index}`}
+              role="option"
+              aria-selected={index === selected}
+              className={`suggestion${index === selected ? ' is-selected' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                go(item);
+              }}
+            >
+              <span className="suggestion-icon">
+                <Icon
+                  name={item.kind === 'search' ? 'search' : item.kind === 'bookmark' ? 'star' : item.kind === 'history' ? 'history' : item.kind === 'tab' ? 'tabs' : 'globe'}
+                  size={14}
+                />
+              </span>
+              <span className="suggestion-title">{item.title}</span>
+              <span className="suggestion-url">{item.kind === 'search' ? 'Search' : item.kind === 'tab' ? 'Switch to tab' : hostOf(item.url)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TabPill({ tab, active, compact }: { tab: TabState; active: boolean; compact: boolean }): JSX.Element {
+  return (
+    <div
+      className={`tab${active ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}${tab.suspended ? ' is-suspended' : ''}`}
+      role="tab"
+      aria-selected={active}
+      title={tab.title}
+      onMouseDown={(e) => {
+        if (e.button === 0) void cmd({ type: 'tab-activate', id: tab.id });
+        if (e.button === 1) void cmd({ type: 'tab-close', id: tab.id });
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void cmd({ type: 'tab-context-menu', id: tab.id });
+      }}
+    >
+      {!tab.pinned && (
+        <button
+          className="tab-close"
+          title="Close tab"
+          aria-label={`Close ${tab.title}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => void cmd({ type: 'tab-close', id: tab.id })}
+        >
+          <Icon name="close" size={11} />
+        </button>
+      )}
+      <Favicon tab={tab} />
+      {!tab.pinned && <span className="tab-title">{compact ? hostOf(tab.displayUrl) || tab.title || 'Start Page' : tab.title || 'Start Page'}</span>}
+      {(tab.audible || tab.muted) && (
+        <button
+          className="tab-audio"
+          title={tab.muted ? 'Unmute tab' : 'Mute tab'}
+          aria-label={tab.muted ? 'Unmute tab' : 'Mute tab'}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => void cmd({ type: 'tab-mute', id: tab.id, muted: !tab.muted })}
+        >
+          <Icon name={tab.muted ? 'mute' : 'speaker'} size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const PANELS: { id: SidebarPanel; icon: IconName; label: string }[] = [
+  { id: 'tabs', icon: 'tabs', label: 'Tabs' },
+  { id: 'bookmarks', icon: 'bookmark', label: 'Bookmarks' },
+  { id: 'reading-list', icon: 'glasses', label: 'Reading List' },
+  { id: 'history', icon: 'history', label: 'History' },
+  { id: 'agent', icon: 'agent', label: 'Agent' },
+];
+
+function Sidebar({ state }: { state: WindowState }): JSX.Element {
+  const panel = state.settings.sidebarPanel;
+  const grouped = useMemo(() => {
+    const loose = state.tabs.filter((t) => !t.groupId || !state.groups.some((g) => g.id === t.groupId));
+    return { loose, groups: state.groups.map((g) => ({ group: g, tabs: state.tabs.filter((t) => t.groupId === g.id) })) };
+  }, [state.tabs, state.groups]);
+  const row = (tab: TabState): JSX.Element => (
+    <div
+      key={tab.id}
+      className={`side-row${tab.id === state.activeTabId ? ' is-active' : ''}`}
+      onClick={() => void cmd({ type: 'tab-activate', id: tab.id })}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void cmd({ type: 'tab-context-menu', id: tab.id });
+      }}
+    >
+      <Favicon tab={tab} />
+      <span className="side-row-title">{tab.title || 'Start Page'}</span>
+      <button
+        className="side-row-close"
+        aria-label={`Close ${tab.title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          void cmd({ type: 'tab-close', id: tab.id });
+        }}
+      >
+        <Icon name="close" size={11} />
+      </button>
+    </div>
+  );
+  return (
+    <aside className="sidebar">
+      <div className="segmented" role="tablist">
+        {PANELS.map((p) => (
+          <button
+            key={p.id}
+            role="tab"
+            aria-selected={panel === p.id}
+            title={p.label}
+            className={panel === p.id ? 'is-active' : ''}
+            onClick={() => void cmd({ type: 'settings-set', patch: { sidebarPanel: p.id } })}
+          >
+            <Icon name={p.icon} />
+          </button>
+        ))}
+      </div>
+      <div className="sidebar-body">
+        {panel === 'tabs' && (
+          <>
+            <div className="side-heading">
+              {state.isPrivate ? 'Private' : state.profile.name} · {state.tabs.length} {state.tabs.length === 1 ? 'tab' : 'tabs'}
+            </div>
+            {grouped.loose.map(row)}
+            {grouped.groups.map(({ group, tabs }) => (
+              <div key={group.id} className="side-group">
+                <button
+                  className="side-group-header"
+                  onClick={() => void cmd({ type: 'group-update', id: group.id, collapsed: !group.collapsed })}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    void cmd({ type: 'group-remove', id: group.id });
+                  }}
+                >
+                  <Icon name={group.collapsed ? 'chevronRight' : 'chevronDown'} size={11} />
+                  <span className="side-group-dot" style={{ background: group.color }} />
+                  <span>{group.name}</span>
+                  <span className="side-group-count">{tabs.length}</span>
+                </button>
+                {!group.collapsed && tabs.map(row)}
+              </div>
+            ))}
+            <button className="side-action" onClick={() => void cmd({ type: 'tab-new' })}>
+              <Icon name="plus" size={13} /> New Tab
+            </button>
+          </>
+        )}
+        {panel !== 'tabs' && <SidebarFrame panel={panel} />}
+      </div>
+    </aside>
+  );
+}
+
+/** Data-backed sidebar panels are provided by the side panel module once it is attached. */
+function SidebarFrame({ panel }: { panel: SidebarPanel }): JSX.Element {
+  const target = panel === 'agent' ? 'dashboard' : panel === 'reading-list' ? 'bookmarks' : panel;
+  const label = PANELS.find((p) => p.id === panel)?.label ?? '';
+  return (
+    <div className="side-empty">
+      <div className="side-heading">{label}</div>
+      <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page: target as 'history' | 'bookmarks' | 'dashboard' })}>
+        <Icon name="external" size={13} /> Open {label}
+      </button>
+    </div>
+  );
+}
+
+function FindBar({ result, onClose }: { result: { active: number; matches: number }; onClose: () => void }): JSX.Element {
+  const [text, setText] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  const search = (value: string, next = false, forward = true): void => void cmd({ type: 'find', text: value, next, forward });
+  return (
+    <div className="findbar">
+      <Icon name="search" size={13} />
+      <input
+        ref={ref}
+        value={text}
+        placeholder="Find in page"
+        aria-label="Find in page"
+        onChange={(e) => {
+          setText(e.target.value);
+          search(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') search(text, true, !e.shiftKey);
+          if (e.key === 'Escape') onClose();
+        }}
+      />
+      <span className="findbar-count">{text ? `${result.active} of ${result.matches}` : ''}</span>
+      <IconButton icon="back" title="Previous match" onClick={() => search(text, true, false)} />
+      <IconButton icon="forward" title="Next match" onClick={() => search(text, true, true)} />
+      <button className="findbar-done" onClick={onClose}>
+        Done
+      </button>
+    </div>
+  );
+}
+
+function Overview({ state, onClose }: { state: WindowState; onClose: () => void }): JSX.Element {
+  const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    void cmd<Record<string, string | null>>({ type: 'thumbnails' }).then(setThumbs);
+  }, []);
+  return (
+    <div className="overview" onClick={onClose}>
+      <div className="overview-grid">
+        {state.tabs.map((tab) => (
+          <div
+            key={tab.id}
+            className={`overview-card${tab.id === state.activeTabId ? ' is-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void cmd({ type: 'tab-activate', id: tab.id });
+              onClose();
+            }}
+          >
+            <div className="overview-title">
+              <Favicon tab={tab} />
+              <span>{tab.title || 'Start Page'}</span>
+              <button
+                aria-label={`Close ${tab.title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void cmd({ type: 'tab-close', id: tab.id });
+                }}
+              >
+                <Icon name="close" size={11} />
+              </button>
+            </div>
+            <div className="overview-thumb">{thumbs[tab.id] ? <img src={thumbs[tab.id]!} alt="" /> : <Icon name="globe" size={28} />}</div>
+          </div>
+        ))}
+        <button
+          className="overview-card overview-new"
+          onClick={() => {
+            void cmd({ type: 'tab-new' });
+            onClose();
+          }}
+        >
+          <Icon name="plus" size={24} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function App(): JSX.Element | null {
+  const [state, setState] = useState<WindowState | null>(null);
+  const [focusSignal, setFocusSignal] = useState(0);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findResult, setFindResult] = useState({ active: 0, matches: 0 });
+  const [overview, setOverview] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const stateRef = useRef<WindowState | null>(null);
+  stateRef.current = state;
+
+  useEffect(() => {
+    const off = window.bonnie.onEvent((event) => {
+      switch (event.type) {
+        case 'state':
+          setState(event.state);
+          break;
+        case 'focus-address':
+          setFocusSignal((n) => n + 1);
+          break;
+        case 'find-open':
+          setFindOpen(true);
+          break;
+        case 'find-result':
+          setFindResult({ active: event.active, matches: event.matches });
+          break;
+        case 'toggle-sidebar':
+          if (stateRef.current) void cmd({ type: 'settings-set', patch: { sidebarOpen: !stateRef.current.settings.sidebarOpen } });
+          break;
+        case 'show-overview':
+          setOverview((v) => !v);
+          break;
+        case 'toast':
+          break;
+      }
+    });
+    void cmd<WindowState>({ type: 'ready' }).then(setState);
+    return off;
+  }, []);
+
+  useEffect(() => {
+    void cmd({ type: 'overlay', on: overview || suggesting });
+  }, [overview, suggesting]);
+
+  useLayoutEffect(() => {
+    if (!state) return;
+    document.documentElement.dataset['theme'] = state.theme;
+    document.documentElement.style.setProperty('--accent', state.settings.accent);
+  }, [state?.theme, state?.settings.accent, state]);
+
+  const fullscreen = state?.fullscreen ?? false;
+  useLayoutEffect(() => {
+    const slot = slotRef.current;
+    if (!slot) return;
+    const report = (): void => {
+      const r = slot.getBoundingClientRect();
+      void cmd({ type: 'set-content-bounds', bounds: { x: r.x, y: r.y, width: r.width, height: r.height }, radius: fullscreen ? 0 : 10 });
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [fullscreen, state?.settings.sidebarOpen, state?.settings.toolbarLayout, state?.settings.showBookmarksBar, findOpen, state === null, state?.tabs.length]);
+
+  if (!state) return null;
+  const active = state.tabs.find((t) => t.id === state.activeTabId) ?? state.tabs[0];
+  if (!active) return null;
+  const compact = state.settings.toolbarLayout === 'compact';
+  const macControls = state.settings.windowControls === 'mac';
+  const address = <AddressField tab={active} focusSignal={focusSignal} onOverlay={setSuggesting} />;
+
+  if (fullscreen) return <div className="shell is-fullscreen"><div className="content-slot" ref={slotRef} /></div>;
+
+  const tabStrip = (
+    <div className="tabstrip" role="tablist">
+      {state.tabs.map((tab) =>
+        compact && tab.id === active.id ? (
+          <div key={tab.id} className="tab-active-slot">
+            {address}
+          </div>
+        ) : (
+          <TabPill key={tab.id} tab={tab} active={tab.id === active.id} compact={compact} />
+        ),
+      )}
+    </div>
+  );
+
+  return (
+    <div className={`shell${state.isPrivate ? ' is-private' : ''}${state.maximized ? ' is-maximized' : ''}`}>
+      <header className={`toolbar ${compact ? 'is-compact' : 'is-separate'}`}>
+        <div className="toolbar-row">
+          {macControls && <WindowControls state={state} />}
+          <div className="toolbar-group">
+            <IconButton
+              icon="sidebar"
+              title="Show sidebar"
+              active={state.settings.sidebarOpen}
+              onClick={() => void cmd({ type: 'settings-set', patch: { sidebarOpen: !state.settings.sidebarOpen } })}
+            />
+            <IconButton icon="back" title="Back" disabled={!active.canGoBack} onClick={() => void cmd({ type: 'back' })} />
+            <IconButton icon="forward" title="Forward" disabled={!active.canGoForward} onClick={() => void cmd({ type: 'forward' })} />
+          </div>
+          {state.isPrivate && (
+            <span className="private-badge">
+              <Icon name="moon" size={12} /> Private
+            </span>
+          )}
+          {compact ? tabStrip : <div className="address-center">{address}</div>}
+          <div className="toolbar-group">
+            <IconButton
+              icon="star"
+              title={active.bookmarked ? 'Remove bookmark' : 'Add bookmark'}
+              filled={active.bookmarked}
+              active={active.bookmarked}
+              disabled={!active.displayUrl}
+              onClick={() => void cmd({ type: 'bookmark-toggle' })}
+            />
+            <IconButton icon="plus" title="New tab" onClick={() => void cmd({ type: 'tab-new' })} />
+            <IconButton icon="overview" title="Tab overview" active={overview} onClick={() => setOverview((v) => !v)} />
+            <IconButton
+              icon="menu"
+              title="Menu"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                void cmd({ type: 'app-menu', x: r.left, y: r.bottom + 4 });
+              }}
+            />
+          </div>
+          {!macControls && <WindowControls state={state} />}
+        </div>
+        {!compact && state.tabs.length > 1 && <div className="toolbar-row toolbar-tabs">{tabStrip}</div>}
+      </header>
+      {findOpen && (
+        <FindBar
+          result={findResult}
+          onClose={() => {
+            setFindOpen(false);
+            void cmd({ type: 'find-stop' });
+          }}
+        />
+      )}
+      <div className="body">
+        {state.settings.sidebarOpen && <Sidebar state={state} />}
+        <div className="content-slot" ref={slotRef} />
+      </div>
+      {overview && <Overview state={state} onClose={() => setOverview(false)} />}
+    </div>
+  );
+}
