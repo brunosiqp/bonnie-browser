@@ -61,6 +61,8 @@ export interface WindowState {
   groups: TabGroup[];
   activeTabId: string | null;
   isPrivate: boolean;
+  /** Id of the agent session driving this window, when there is one. */
+  agentSession: string | null;
   maximized: boolean;
   fullscreen: boolean;
   focused: boolean;

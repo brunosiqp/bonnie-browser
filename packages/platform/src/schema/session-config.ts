@@ -76,6 +76,8 @@ export const SessionSectionSchema = z.object({
 });
 
 export const BrowserSectionSchema = z.object({
+  /** Which registered session driver runs the session. Defaults to the platform default. */
+  driver: z.string().min(1).max(40).optional(),
   profile: z
     .object({
       name: z

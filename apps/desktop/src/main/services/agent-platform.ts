@@ -1,0 +1,73 @@
+import { createPlatform, DEFAULT_PORT, type Platform } from '@bonnie/platform';
+import { app } from 'electron';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import type { AppContext } from '../context';
+import { ElectronTabDriver } from './agent-driver';
+
+function portIsFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+  });
+}
+
+/**
+ * Runs the agent platform inside the browser. It listens on the loopback interface only and
+ * keeps its data apart from the personal profile, under `<userData>/platform`.
+ */
+export async function startAgentPlatform(ctx: AppContext): Promise<Platform | null> {
+  if (process.env['BONNIE_PLATFORM'] === '0' || !ctx.pref('platformEnabled', true)) {
+    ctx.log('agent platform disabled');
+    return null;
+  }
+  const wanted = Number(process.env['BONNIE_PLATFORM_PORT'] ?? ctx.pref('platformPort', DEFAULT_PORT));
+  const port = Number.isInteger(wanted) && wanted > 0 && wanted < 65536 && (await portIsFree(wanted)) ? wanted : 0;
+  const platform = createPlatform({
+    dataDir: join(ctx.userData, 'platform'),
+    port,
+    host: '127.0.0.1',
+    drivers: { 'electron-tab': new ElectronTabDriver(ctx) },
+  });
+  await platform.start();
+  ctx.log(`agent platform listening on ${platform.url}`);
+
+  const cli = app.isPackaged ? `"${process.execPath}" --mcp` : 'bonnie mcp';
+  ctx.platform = {
+    info: () => ({ running: true, url: platform.url, apiKey: platform.apiKey, mcpCommand: cli }),
+    sessions: () => platform.engine.list().length,
+    request: async (method, path, body) => {
+      if (!path.startsWith('/')) throw new Error('The path must start with a slash.');
+      const response = await platform.app.inject({
+        method: method.toUpperCase() as 'GET',
+        url: path,
+        headers: { host: `127.0.0.1:${platform.port}`, 'bonnie-api-key': platform.apiKey, ...(body === undefined || body === null ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined || body === null ? {} : { payload: JSON.stringify(body) }),
+      });
+      const text = response.body;
+      let parsed: unknown = text;
+      if ((response.headers['content-type'] ?? '').toString().includes('json')) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          /* keep the raw text */
+        }
+      }
+      if (response.statusCode >= 400) {
+        const message = (parsed as { error?: { message?: string } })?.error?.message ?? `Request failed with status ${response.statusCode}`;
+        throw new Error(message);
+      }
+      return parsed;
+    },
+  };
+  let stopping = false;
+  app.on('before-quit', (event) => {
+    if (stopping) return;
+    stopping = true;
+    event.preventDefault();
+    const done = (): void => app.quit();
+    void Promise.race([platform.stop(), new Promise((resolve) => setTimeout(resolve, 4000))]).then(done, done);
+  });
+  return platform;
+}

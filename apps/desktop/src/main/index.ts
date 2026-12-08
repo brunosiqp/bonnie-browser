@@ -1,6 +1,7 @@
 import { app, protocol } from 'electron';
 import { join } from 'node:path';
 import { INTERNAL_SCHEME } from '../shared/types';
+import { startAgentPlatform } from './services/agent-platform';
 import { AppContext } from './context';
 
 const customUserData = process.env['BONNIE_USER_DATA'];
@@ -43,6 +44,8 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     context = await AppContext.create();
     context.restoreOrOpen(urlsFromArgv(process.argv));
+    const started = context;
+    startAgentPlatform(started).catch((error: unknown) => started.log(`agent platform failed to start: ${String(error)}`));
   });
   app.on('window-all-closed', () => app.quit());
 }

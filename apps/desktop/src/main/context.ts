@@ -219,6 +219,11 @@ export class AppContext {
     return this.prepare(session.fromPartition(`persist:profile-${this.profile().id}`), false);
   }
 
+  /** Prepares a session owned by something else (an agent session) with the browser's protocol and guards. */
+  adoptSession(ses: Session): Session {
+    return this.prepare(ses, true);
+  }
+
   createPrivateSession(): Session {
     return this.prepare(session.fromPartition(`private-${randomUUID()}`), true);
   }

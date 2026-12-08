@@ -157,6 +157,11 @@ button:focus-visible {
   font-weight: 600;
 }
 
+.agent-badge {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
 /* --------------------------------------------------------------- tabs */
 
 .tabstrip {

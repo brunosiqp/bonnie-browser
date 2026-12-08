@@ -336,7 +336,7 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
         {panel === 'tabs' && (
           <>
             <div className="side-heading">
-              {state.isPrivate ? 'Private' : state.profile.name} · {state.tabs.length} {state.tabs.length === 1 ? 'tab' : 'tabs'}
+              {state.agentSession ? 'Agent session' : state.isPrivate ? 'Private' : state.profile.name} · {state.tabs.length} {state.tabs.length === 1 ? 'tab' : 'tabs'}
             </div>
             {grouped.loose.map(row)}
             {grouped.groups.map(({ group, tabs }) => (
@@ -651,10 +651,16 @@ export function App(): JSX.Element | null {
             <IconButton icon="back" title="Back" disabled={!active.canGoBack} onClick={() => void cmd({ type: 'back' })} />
             <IconButton icon="forward" title="Forward" disabled={!active.canGoForward} onClick={() => void cmd({ type: 'forward' })} />
           </div>
-          {state.isPrivate && (
-            <span className="private-badge">
-              <Icon name="moon" size={12} /> Private
+          {state.agentSession ? (
+            <span className="private-badge agent-badge" title={`Agent session ${state.agentSession}`}>
+              <Icon name="agent" size={12} /> Agent session
             </span>
+          ) : (
+            state.isPrivate && (
+              <span className="private-badge">
+                <Icon name="moon" size={12} /> Private
+              </span>
+            )
           )}
           {compact ? tabStrip : <div className="address-center">{address}</div>}
           <div className="toolbar-group">

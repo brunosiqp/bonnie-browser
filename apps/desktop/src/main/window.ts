@@ -65,7 +65,11 @@ export interface WindowOptions {
   isPrivate?: boolean;
   urls?: string[];
   restore?: SavedWindow;
+  /** Marks a window driven by an agent session; it gets its own storage and never touches personal data. */
+  agent?: { id: string; session: Session };
 }
+
+export type TabEvent = { type: 'added' | 'removed' | 'changed'; tabId: string } | { type: 'window-closed' };
 
 const SUSPEND_AFTER_MS = 30 * 60 * 1000;
 
@@ -111,6 +115,8 @@ export class BrowserWindowController {
   readonly win: BaseWindow;
   readonly ui: WebContentsView;
   readonly isPrivate: boolean;
+  readonly agentId: string | null;
+  private readonly tabListeners = new Set<(event: TabEvent) => void>();
   private readonly session: Session;
   private tabs: Tab[] = [];
   private groups: TabGroup[] = [];
@@ -127,8 +133,9 @@ export class BrowserWindowController {
     private readonly ctx: AppContext,
     options: WindowOptions = {},
   ) {
-    this.isPrivate = options.isPrivate ?? false;
-    this.session = this.isPrivate ? ctx.createPrivateSession() : ctx.profileSession();
+    this.agentId = options.agent?.id ?? null;
+    this.isPrivate = (options.isPrivate ?? false) || this.agentId !== null;
+    this.session = options.agent ? ctx.adoptSession(options.agent.session) : this.isPrivate ? ctx.createPrivateSession() : ctx.profileSession();
     const bounds = options.restore?.bounds;
     this.win = new BaseWindow({
       width: bounds?.width ?? 1320,
@@ -175,6 +182,7 @@ export class BrowserWindowController {
       clearInterval(this.suspendTimer);
       for (const tab of this.tabs) tab.view?.webContents.close();
       this.ui.webContents.close();
+      this.emitTab({ type: 'window-closed' });
       ctx.windowClosed(this);
     });
     this.suspendTimer = setInterval(() => this.suspendIdleTabs(), 60_000);
@@ -240,6 +248,7 @@ export class BrowserWindowController {
       groups: this.groups,
       activeTabId: this.activeId,
       isPrivate: this.isPrivate,
+      agentSession: this.agentId,
       maximized: this.win.isMaximized(),
       fullscreen: this.win.isFullScreen(),
       focused: this.win.isFocused(),
@@ -329,6 +338,30 @@ export class BrowserWindowController {
     }
   }
 
+  onTabEvent(listener: (event: TabEvent) => void): void {
+    this.tabListeners.add(listener);
+  }
+
+  private emitTab(event: TabEvent): void {
+    for (const listener of this.tabListeners) listener(event);
+  }
+
+  tabSummaries(): { id: string; url: string; title: string }[] {
+    return this.tabs.map((t) => ({ id: t.id, url: t.url, title: t.title }));
+  }
+
+  /** The page of a tab, loading it first when it was suspended. */
+  tabWebContents(id: string): WebContents | null {
+    const tab = this.find(id);
+    if (!tab) return null;
+    this.wake(tab);
+    return tab.view?.webContents ?? null;
+  }
+
+  activeTabId(): string | null {
+    return this.activeId;
+  }
+
   activeWebContents(): WebContents | null {
     return this.active()?.view?.webContents ?? null;
   }
@@ -353,6 +386,7 @@ export class BrowserWindowController {
       tab.url = wc.getURL() || tab.url;
       tab.title = wc.getTitle() || tab.title;
       this.pushState();
+      this.emitTab({ type: 'changed', tabId: tab.id });
     };
     wc.on('did-start-loading', () => {
       tab.loading = true;
@@ -428,7 +462,7 @@ export class BrowserWindowController {
     });
     wc.on('zoom-changed', (_e, direction) => this.zoom(direction === 'in' ? 0.1 : -0.1));
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      if (disposition === 'new-window') {
+      if (disposition === 'new-window' && !this.agentId) {
         return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { session: this.session, sandbox: true } } };
       }
       this.addTab(url, { background: disposition === 'background-tab', after: tab.id, groupId: tab.groupId });
@@ -463,6 +497,7 @@ export class BrowserWindowController {
     if (!opts.lazy) this.wake(tab);
     if (!opts.background || !this.activeId) this.activate(tab.id);
     else this.pushState();
+    this.emitTab({ type: 'added', tabId: tab.id });
     return tab.id;
   }
 
@@ -504,6 +539,7 @@ export class BrowserWindowController {
       this.win.contentView.removeChildView(tab.view);
       tab.view.webContents.close();
     }
+    this.emitTab({ type: 'removed', tabId: tab.id });
     if (this.tabs.length === 0) {
       this.win.close();
       return;
@@ -521,7 +557,7 @@ export class BrowserWindowController {
   }
 
   private suspendIdleTabs(): void {
-    if (!this.ctx.pref('suspendTabs', true)) return;
+    if (this.agentId || !this.ctx.pref('suspendTabs', true)) return;
     const now = Date.now();
     let changed = false;
     for (const tab of this.tabs) {

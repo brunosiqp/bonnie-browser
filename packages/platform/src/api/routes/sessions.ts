@@ -215,7 +215,7 @@ export function sessionRoutes(): RouteDefinition[] {
       response: { schema: SessionCreateResponseSchema },
       handler: async ({ body, key, baseUrl, wsBaseUrl, raw }, context) => {
         const config: SessionConfig = body ?? {};
-        const session = await context.engine.create(config, { apiKeyId: key?.id ?? null });
+        const session = await context.engine.create(config, { apiKeyId: key?.id ?? null, driver: config.browser?.driver });
         context.store.audit({ actor: key?.id, action: 'session.create', target: session.id, remoteAddress: raw.ip });
         return { data: mintSessionAccess(context, session, { baseUrl, wsBaseUrl }) };
       },
@@ -235,7 +235,7 @@ export function sessionRoutes(): RouteDefinition[] {
         if (config.session?.scoped_access?.active) {
           throw ApiError.badRequest('scoped_access is not accepted by async session creation; mint tokens once the session is running.');
         }
-        const session = context.engine.enqueue(config, { apiKeyId: key?.id ?? null });
+        const session = context.engine.enqueue(config, { apiKeyId: key?.id ?? null, driver: config.browser?.driver });
         const requestId = newId();
         context.store.insertAsyncRequest(requestId, session.id);
         context.store.audit({ actor: key?.id, action: 'session.create_async', target: session.id, remoteAddress: raw.ip });
