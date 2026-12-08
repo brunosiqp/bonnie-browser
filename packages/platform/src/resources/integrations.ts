@@ -3,7 +3,7 @@ import { defineRoute, type RouteDefinition } from '../api/route.js';
 import { ApiError } from '../errors.js';
 import { SuccessResponseSchema } from '../schema/responses.js';
 import { newId } from '../util/ids.js';
-import { Db, parseJson, str, type Row } from './db.js';
+import { type Db, parseJson, str, type Row } from './db.js';
 import type { SecretStore } from './secret-store.js';
 
 export interface IntegrationRecord {

@@ -6,7 +6,7 @@ import { ApiError } from '../errors.js';
 import { SuccessResponseSchema } from '../schema/responses.js';
 import type { Store } from '../store/store.js';
 import { newSecret, sha256 } from '../util/ids.js';
-import { Db, parseJson, str, strOrNull, type Row } from './db.js';
+import { type Db, parseJson, str, strOrNull, type Row } from './db.js';
 import type { EventBus } from './event-bus.js';
 import { notImplemented } from './route-helpers.js';
 

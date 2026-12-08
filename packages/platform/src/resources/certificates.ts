@@ -8,7 +8,7 @@ import { defineRoute, type RouteDefinition } from '../api/route.js';
 import { ApiError } from '../errors.js';
 import { SuccessResponseSchema } from '../schema/responses.js';
 import { newId } from '../util/ids.js';
-import { Db, str, strOrNull, type Row } from './db.js';
+import { type Db, str, strOrNull, type Row } from './db.js';
 import { receiveForm } from './multipart.js';
 
 export interface CertificateOptions {

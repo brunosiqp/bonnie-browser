@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { signHmac, verifyHmac, type VerifyHmacOptions } from '@bonnie/vault';
 import { ApiError } from '../errors.js';
-import { Db, bool, num, numOrNull, parseJson, str, strOrNull, type Row, type Sql } from './db.js';
+import { type Db, bool, num, numOrNull, parseJson, str, strOrNull, type Row, type Sql } from './db.js';
 import { EVENT_TYPE_PATTERN, newEventId, type EventBus, type PlatformEvent } from './event-bus.js';
 import type { SecretStore } from './secret-store.js';
 import { SsrfError, checkTargetUrl, safeRequest, type LookupFn, type TargetPolicy } from './ssrf.js';

@@ -2,7 +2,7 @@ import type { ManagedSession, SessionEngine } from '../engine/engine.js';
 import { ApiError } from '../errors.js';
 import { redactSessionConfig, type SessionConfig } from '../schema/session-config.js';
 import { newId } from '../util/ids.js';
-import { Db, num, parseJson, str, strOrNull, type Row, type Sql } from './db.js';
+import { type Db, num, parseJson, str, strOrNull, type Row, type Sql } from './db.js';
 import type { EventBus } from './event-bus.js';
 
 export type BatchStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';

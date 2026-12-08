@@ -6,7 +6,7 @@ import { ApiError } from '../errors.js';
 import { SuccessResponseSchema } from '../schema/responses.js';
 import { removeDir } from '../util/fs.js';
 import { newId } from '../util/ids.js';
-import { Db, parseJson, str, type Row } from './db.js';
+import { type Db, parseJson, str, type Row } from './db.js';
 import { receiveForm } from './multipart.js';
 import { ZipError, extractZip } from './zip.js';
 

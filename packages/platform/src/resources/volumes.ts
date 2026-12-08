@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ApiError } from '../errors.js';
 import { directorySize, removeDir } from '../util/fs.js';
 import { newId } from '../util/ids.js';
-import { Db, str, strOrNull, type Row, type Sql } from './db.js';
+import { type Db, str, strOrNull, type Row, type Sql } from './db.js';
 import { contentTypeOf, normalizeRelativePath, resolveInside } from './safe-path.js';
 
 export interface VolumeOptions {

@@ -1,6 +1,6 @@
 import { ApiError } from '../errors.js';
 import { delay } from '../util/ids.js';
-import { CdpClient, type CdpEvent } from './cdp-client.js';
+import { type CdpClient, type CdpEvent } from './cdp-client.js';
 import { PointerState, type PageSend } from './input.js';
 
 export interface PageEntry {
