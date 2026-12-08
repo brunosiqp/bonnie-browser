@@ -7,11 +7,14 @@ import { hasScope } from './auth.js';
 import { checkRequestOrigin, isHostAllowed, type OriginPolicy } from './guards.js';
 import type { RateLimiter } from './rate-limit.js';
 import type { ApiContext, RouteDefinition } from './route.js';
+import { agentRoutes } from './routes/agent.js';
 import { controlRoutes } from './routes/control.js';
+import { identityRoutes } from './routes/identities.js';
 import { profileRoutes } from './routes/profiles.js';
 import { recordingRoutes } from './routes/recordings.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { systemRoutes } from './routes/system.js';
+import { taskRoutes } from './routes/tasks.js';
 import { toolRoutes } from './routes/tools.js';
 import { registerResourcePlugins, resourceRoutes } from '../resources/routes.js';
 
@@ -39,6 +42,9 @@ export function allRoutes(): RouteDefinition[] {
     ...toolRoutes(),
     ...profileRoutes(),
     ...resourceRoutes(),
+    ...identityRoutes(),
+    ...agentRoutes(),
+    ...taskRoutes(),
   ];
 }
 
@@ -99,6 +105,10 @@ export function buildApiServer(context: ApiContext, options: ApiServerOptions): 
   app.addContentTypeParser('application/json', { parseAs: 'string' }, parseJson);
   app.addContentTypeParser('*', { parseAs: 'string' }, parseJson);
   registerResourcePlugins(app, context);
+  // Single-file uploads reach their handler as the raw bytes; multipart bodies are streamed.
+  const keepBytes = (_request: FastifyRequest, body: string | Buffer, done: (error: Error | null, value?: unknown) => void): void =>
+    done(null, body);
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, keepBytes);
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');

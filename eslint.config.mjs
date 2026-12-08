@@ -25,6 +25,7 @@ export default tseslint.config(
       'no-console': 'off',
       'preserve-caught-error': 'off',
       'no-control-regex': 'off',
+      'no-useless-assignment': 'off',
       '@typescript-eslint/no-unused-expressions': 'off',
     },
   },

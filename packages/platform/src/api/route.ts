@@ -1,6 +1,10 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
+import type { LlmRegistry } from '../agent/llm-registry.js';
+import type { AgentService } from '../agent/service.js';
 import type { CdpGateway } from '../gateway/gateway.js';
+import type { IdentityService } from '../identities/service.js';
+import type { TaskService } from '../tasks/service.js';
 import type { SessionEngine } from '../engine/engine.js';
 import type { LiveView } from '../liveview/liveview.js';
 import type { RecordingService } from '../recording/service.js';
@@ -20,6 +24,10 @@ export interface ApiContext {
   liveView: LiveView;
   recordings: RecordingService;
   resources: import('../resources/resources.js').Resources;
+  llm: LlmRegistry;
+  identities: IdentityService;
+  agent: AgentService;
+  tasks: TaskService;
   version: string;
   /** All registered routes, for the OpenAPI document. */
   routes: RouteDefinition[];

@@ -17,6 +17,14 @@ export const API_SCOPES = [
   'profiles:write',
   'tools:use',
   ...RESOURCE_SCOPES,
+  'identities:read',
+  'identities:write',
+  'agent:use',
+  'tasks:read',
+  'tasks:write',
+  'tasks:run',
+  'llm:read',
+  'llm:write',
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 

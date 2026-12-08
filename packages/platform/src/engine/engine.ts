@@ -87,6 +87,7 @@ export class SessionEngine {
   private readonly drivers = new Map<string, SessionDriver>();
   private readonly sessions = new Map<string, Internal>();
   private readonly hooks: SessionHooks[] = [];
+  private readonly configResolvers: Array<(config: SessionConfig) => SessionConfig> = [];
   private readonly profileLocks = new Map<string, string>();
   private readonly maxConcurrentSessions: number;
   private defaultDriver: string;
@@ -113,6 +114,11 @@ export class SessionEngine {
 
   addHooks(hooks: SessionHooks): void {
     this.hooks.push(hooks);
+  }
+
+  /** Registers a function that may rewrite a session configuration before it is validated. */
+  addConfigResolver(resolver: (config: SessionConfig) => SessionConfig): void {
+    this.configResolvers.push(resolver);
   }
 
   get(id: string): ManagedSession | undefined {
@@ -173,7 +179,8 @@ export class SessionEngine {
    * Registers a session and starts it in the background. Validation problems
    * (unknown driver, locked profile, concurrency limit) are thrown right away.
    */
-  enqueue(config: SessionConfig, options: CreateSessionOptions = {}): ManagedSession {
+  enqueue(requested: SessionConfig, options: CreateSessionOptions = {}): ManagedSession {
+    const config = this.configResolvers.reduce((current, resolve) => resolve(current), requested);
     const driverName = options.driver ?? this.defaultDriver;
     const driver = this.drivers.get(driverName);
     if (!driver) throw ApiError.badRequest(`Unknown session driver: ${driverName}`);
