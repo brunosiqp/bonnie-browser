@@ -140,7 +140,7 @@ export class AppContext {
     void this.extensions.loadAll();
     if (app.isPackaged) {
       if (process.env['BONNIE_NO_REGISTER'] !== '1') void registerAsBrowser();
-      setTimeout(() => void this.updater.check().then((message) => this.log(`update check: ${message}`)), 15_000);
+      setTimeout(() => void this.updater.check().then((message) => this.log(`update check: ${message}`)), Number(process.env['BONNIE_UPDATE_DELAY_MS']) || 15_000);
     }
   }
 
