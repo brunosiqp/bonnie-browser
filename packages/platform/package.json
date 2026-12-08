@@ -1,0 +1,19 @@
+{
+  "name": "@bonnie/platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent platform: REST API, session engine, CDP gateway, live view and recording.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": { "@bonnie/vault": "workspace:*", "fastify": "^5.12.8", "@fastify/multipart": "^10.0.0", "playwright-core": "^1.65.2", "ws": "^8.23.1", "zod": "^4.6.7" },
+  "devDependencies": { "@types/node": "^24.0.0", "@types/ws": "^8.18.0", "typescript": "^5.9.0", "vitest": "^5.1.2" }
+}

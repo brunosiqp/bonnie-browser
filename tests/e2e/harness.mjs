@@ -1,0 +1,87 @@
+// Launches the built desktop app on a throwaway profile and exposes helpers to drive it.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const desktopDir = resolve(here, '../../apps/desktop');
+const require = createRequire(join(desktopDir, 'package.json'));
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function until(fn, { timeout = 15000, interval = 150, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeout;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (error) {
+      last = error;
+    }
+    await sleep(interval);
+  }
+  throw new Error(`Timed out waiting for ${label}: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
+}
+
+export function newProfileDir() {
+  return mkdtempSync(join(tmpdir(), 'bonnie-e2e-'));
+}
+
+export function removeDir(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  } catch {
+    /* the OS may still hold a handle; the temp directory is cleaned up later */
+  }
+}
+
+/** Starts the app. Returns helpers bound to the browser chrome page. */
+export async function launchApp({ userData, args = [], env = {} } = {}) {
+  const port = 9700 + Math.floor(Math.random() * 250);
+  const child = spawn(require('electron'), [desktopDir, `--remote-debugging-port=${port}`, ...args], {
+    env: { ...process.env, BONNIE_USER_DATA: userData, BONNIE_OFFLINE: '1', BONNIE_FORCE_THEME: 'light', ...env },
+    stdio: 'ignore',
+  });
+  const exited = new Promise((r) => child.once('exit', r));
+  const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null), { timeout: 30000, label: 'debugging endpoint' });
+  const pages = () => browser.contexts().flatMap((c) => c.pages());
+  const ui = await until(() => pages().find((p) => p.url().endsWith('/index.html')), { label: 'browser chrome' });
+  await until(() => ui.evaluate(() => Boolean(window.bonnie)), { label: 'chrome bridge' });
+  const cmd = (command) => ui.evaluate((c) => window.bonnie.cmd(c), command);
+  const state = () => cmd({ type: 'ready' });
+  const activeTab = async () => {
+    const s = await state();
+    return s.tabs.find((t) => t.id === s.activeTabId);
+  };
+  const pageByUrl = (predicate) => until(() => pages().find((p) => predicate(p.url())), { label: 'page' });
+  const close = async () => {
+    await browser.close().catch(() => {});
+    child.kill();
+    await Promise.race([exited, sleep(5000)]);
+  };
+  return { browser, ui, cmd, state, activeTab, pages, pageByUrl, close, child, port };
+}
+
+/** Tiny static site used as the navigation target. */
+export async function startSite() {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    if (url.pathname === '/login') {
+      res.end('<title>Sign in</title><form method="post" action="/done"><input name="user" type="email" id="user"><input name="pass" type="password" id="pass"><button id="go">Sign in</button></form>');
+    } else if (url.pathname === '/article') {
+      res.end(`<title>Field Notes</title><nav>menu</nav><article><h2>Notes</h2>${'<p>The quick brown fox jumps over the lazy dog near the river bank.</p>'.repeat(12)}</article>`);
+    } else {
+      res.end(`<title>Page ${url.pathname.slice(1) || 'home'}</title><h1 id="h">Hello ${url.pathname}</h1><a id="next" href="/two">two</a><a id="blank" target="_blank" href="/popup">popup</a>`);
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
+}

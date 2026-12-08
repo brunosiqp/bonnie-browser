@@ -1,9 +1,10 @@
-﻿packages:
+packages:
   - apps/*
   - packages/*
   - tests/*
   - spikes
   - tools/*
-onlyBuiltDependencies:
-  - electron
-  - esbuild
+allowBuilds:
+  electron: true
+  esbuild: true
+  electron-winstaller: false
