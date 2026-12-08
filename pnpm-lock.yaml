@@ -290,6 +290,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@bonnie/test-target':
+        specifier: workspace:*
+        version: link:../../tools/test-target
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
