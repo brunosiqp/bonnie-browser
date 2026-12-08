@@ -100,7 +100,7 @@ Keep each commit to one logical change. CI runs `tools/release/verify-authorship
 The project follows [Semantic Versioning](https://semver.org/). All workspace projects share one version number.
 
 - The public surface is the REST API under `/v1`, the CDP gateway endpoints, the session configuration schema and the command-line flags.
-- While the version is `0.x`, a minor release may contain breaking changes. They are always called out in the release notes.
+- Breaking changes need a major release and are always called out in the release notes.
 - From `1.0.0` on, breaking changes to the public surface need a major release.
 
 ## Architecture decision records
