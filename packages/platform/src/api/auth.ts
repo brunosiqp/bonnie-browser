@@ -2,6 +2,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { ApiKeyRecord, Store } from '../store/store.js';
 import { newId, newSecret, sha256 } from '../util/ids.js';
+import { RESOURCE_SCOPES } from '../resources/scopes.js';
 
 export const PRIMARY_KEY_HEADER = 'bonnie-api-key';
 
@@ -15,6 +16,7 @@ export const API_SCOPES = [
   'profiles:read',
   'profiles:write',
   'tools:use',
+  ...RESOURCE_SCOPES,
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
