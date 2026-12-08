@@ -138,7 +138,7 @@ export class AppContext {
     if (this.pref('blocking', true) && process.env['BONNIE_OFFLINE'] !== '1') void this.network.ensureEngine();
     void this.extensions.loadAll();
     if (app.isPackaged) {
-      void registerAsBrowser();
+      if (process.env['BONNIE_NO_REGISTER'] !== '1') void registerAsBrowser();
       setTimeout(() => void this.updater.check().then((message) => this.log(`update check: ${message}`)), 15_000);
     }
   }
