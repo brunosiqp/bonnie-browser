@@ -27,7 +27,7 @@ from ._errors import (
 DEFAULT_BASE_URL = "http://127.0.0.1:4780"
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_MAX_RETRIES = 2
-SDK_VERSION = "1.0.0"
+SDK_VERSION = "1.0.1"
 
 _IDEMPOTENT = frozenset({"GET", "HEAD", "PUT", "DELETE", "OPTIONS"})
 _MAX_BACKOFF = 8.0

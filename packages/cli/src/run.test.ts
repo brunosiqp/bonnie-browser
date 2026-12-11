@@ -129,7 +129,7 @@ describe('configuration', () => {
   it('prints usage, the version and rejects unknown input', async () => {
     expect((await bonnie(['--help'])).out).toMatch(/Usage: bonnie <command>/);
     expect(await bonnie([])).toMatchObject({ code: 2 });
-    expect((await bonnie(['--version'])).out).toBe('1.0.0');
+    expect((await bonnie(['--version'])).out).toBe('1.0.1');
     expect((await bonnie(['sessions', 'list', '--nope'])).code).toBe(2);
     expect((await bonnie(['nope'])).err).toMatch(/Unknown command "nope"/);
     expect((await bonnie(['sessions'])).err).toMatch(/Missing subcommand for "sessions". Available: create, list, get, end, open\./);

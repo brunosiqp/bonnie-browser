@@ -14,7 +14,7 @@ import {
   type TokenScope,
 } from '@bonnie/sdk';
 
-export const CLI_VERSION = '1.0.0';
+export const CLI_VERSION = '1.0.1';
 
 export const USAGE = `Usage: bonnie <command> [options]
 
@@ -42,7 +42,7 @@ Commands:
   tasks delete <id>
   serve [--port <n>] [--host <address>] [--data-dir <path>] [--show-key]
                                       Run the platform without the desktop app
-  mcp <browser|platform|docs> [options]
+  mcp <browser|platform|docs|site-actions> [options]
                                       Start an MCP server on standard input and output
 
 Global options:

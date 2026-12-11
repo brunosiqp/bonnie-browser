@@ -186,7 +186,7 @@ class RequestTests(ClientTestCase):
         bonnie.applications.auth_flows.update("a1", "f1", name="x")
         bonnie.tools.web_task_status("wf1")
         bonnie.sessions.agent.respond_to_human_intervention("s1", "yes")
-        bonnie.actions.run("example.test", "search", inputs={"q": "x"})
+        bonnie.actions.run("act1", "s1", params={"q": "x"})
         bonnie.sessions.mouse.click("s1", selector="#go")
         bonnie.sessions.keyboard.shortcut("s1", ["Control", "a"], hold_time=10)
         self.assertEqual(
@@ -203,7 +203,7 @@ class RequestTests(ClientTestCase):
                 "PATCH /v1/applications/a1/auth-flows/f1",
                 "GET /v1/tools/perform-web-task/wf1/status",
                 "POST /v1/sessions/s1/agent/respond-to-human-intervention",
-                "POST /v1/actions/example.test/search/run",
+                "POST /v1/site-actions/act1/run?sessionId=s1",
                 "POST /v1/sessions/s1/mouse/click",
                 "POST /v1/sessions/s1/keyboard/shortcut",
             ],

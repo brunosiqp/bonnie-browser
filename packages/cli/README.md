@@ -11,7 +11,7 @@ bonnie sessions open <id>         # live view in the default browser
 bonnie sessions end <id>
 bonnie profiles list
 bonnie tasks run <id> --input name=value
-bonnie mcp browser                # MCP server on standard input and output
+bonnie mcp browser                # MCP server on standard input and output (also: platform, docs, site-actions)
 ```
 
 Run `bonnie --help` for every command and option.

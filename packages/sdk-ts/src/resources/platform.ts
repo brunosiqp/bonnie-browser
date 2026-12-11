@@ -327,18 +327,24 @@ export class Actions extends Resource {
   /** Actions available, optionally only those of one site (a host name such as `example.com`). */
   async list(params: { site?: string } = {}, options?: RequestOptions): Promise<SiteAction[]> {
     const data = unwrap<SiteAction[] | { items?: SiteAction[]; actions?: SiteAction[] }>(
-      await this.http.get('/v1/actions', { query: params, options }),
+      await this.http.get('/v1/site-actions', { query: { host: params.site }, options }),
     );
     if (Array.isArray(data)) return data;
     return data?.items ?? data?.actions ?? [];
   }
 
-  async retrieve(site: string, name: string, options?: RequestOptions): Promise<SiteAction> {
-    return unwrap(await this.http.get(path`/v1/actions/${site}/${name}`, { options }));
+  async retrieve(actionId: string, options?: RequestOptions): Promise<SiteAction> {
+    return unwrap(await this.http.get(path`/v1/site-actions/${actionId}`, { options }));
   }
 
-  /** Runs an action and returns its result. */
-  async run(site: string, name: string, params: SiteActionRunParams = {}, options?: RequestOptions): Promise<Json> {
-    return unwrap(await this.http.post(path`/v1/actions/${site}/${name}/run`, { body: params, options }));
+  /** Runs an action in a session that is already on the site of the action, and returns the run. */
+  async run(actionId: string, params: SiteActionRunParams, options?: RequestOptions): Promise<Json> {
+    return unwrap(
+      await this.http.post(path`/v1/site-actions/${actionId}/run`, {
+        query: { sessionId: params.session_id },
+        body: { params: params.params ?? {} },
+        options,
+      }),
+    );
   }
 }

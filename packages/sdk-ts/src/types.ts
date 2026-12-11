@@ -754,17 +754,18 @@ export interface BillingParams {
 }
 
 export interface SiteAction {
-  site: string;
+  id: string;
+  /** Host name the action belongs to. */
+  host: string;
   name: string;
-  description?: string;
-  input_schema?: Json;
+  description?: string | null;
+  input_schema?: Json | null;
   [key: string]: unknown;
 }
 
 export interface SiteActionRunParams {
+  /** The session to run in. It must already be on the site of the action. */
+  session_id: string;
   /** Input values of the action. */
-  inputs?: Record<string, unknown>;
-  /** Run inside this session instead of a new one. */
-  session_id?: string;
-  identity_id?: string;
+  params?: Record<string, unknown>;
 }

@@ -3,7 +3,7 @@ import { AbortError, BonnieError, ConnectionError, RateLimitError, ServerError, 
 export const DEFAULT_BASE_URL = 'http://127.0.0.1:4780';
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_RETRIES = 2;
-export const SDK_VERSION = '1.0.0';
+export const SDK_VERSION = '1.0.1';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 

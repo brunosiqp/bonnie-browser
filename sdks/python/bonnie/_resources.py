@@ -576,14 +576,22 @@ class Actions(Resource):
     """Ready-made actions for specific sites."""
 
     def list(self, *, site: Optional[str] = None) -> List[Json]:
-        data = unwrap(self._http.request("GET", "/v1/actions", query={"site": site}))
+        """Actions stored on the platform, optionally only those of one host."""
+        data = unwrap(self._http.request("GET", "/v1/site-actions", query={"host": site}))
         if isinstance(data, dict) and "actions" in data:
             return data.get("actions") or []
         return _as_list(data)
 
-    def retrieve(self, site: str, name: str) -> Json:
-        return unwrap(self._http.request("GET", "/v1/actions/%s/%s" % (quote(site), quote(name))))
+    def retrieve(self, action_id: str) -> Json:
+        return unwrap(self._http.request("GET", "/v1/site-actions/%s" % quote(action_id)))
 
-    def run(self, site: str, name: str, *, inputs: Optional[Json] = None, session_id: Optional[str] = None, **params: Any) -> Json:
-        body = drop_none({"inputs": inputs, "session_id": session_id, **params})
-        return unwrap(self._http.request("POST", "/v1/actions/%s/%s/run" % (quote(site), quote(name)), body=body))
+    def run(self, action_id: str, session_id: str, *, params: Optional[Json] = None) -> Json:
+        """Runs an action in a session that is already on the site of the action."""
+        return unwrap(
+            self._http.request(
+                "POST",
+                "/v1/site-actions/%s/run" % quote(action_id),
+                query={"sessionId": session_id},
+                body={"params": params or {}},
+            )
+        )

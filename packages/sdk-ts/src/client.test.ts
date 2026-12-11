@@ -134,7 +134,7 @@ describe('requests', () => {
     await bonnie.applications.authFlows.update('a1', 'f1', { name: 'x' });
     await bonnie.tools.webTaskStatus('wf1');
     await bonnie.sessions.agent.respondToHumanIntervention('s1', { response: 'yes' });
-    await bonnie.actions.run('example.test', 'search', { inputs: { q: 'x' } });
+    await bonnie.actions.run('act1', { session_id: 's1', params: { q: 'x' } });
     expect(seen.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
       'POST /v2/tasks/t1/run',
       'POST /v1/task/run/nightly',
@@ -147,7 +147,7 @@ describe('requests', () => {
       'PATCH /v1/applications/a1/auth-flows/f1',
       'GET /v1/tools/perform-web-task/wf1/status',
       'POST /v1/sessions/s1/agent/respond-to-human-intervention',
-      'POST /v1/actions/example.test/search/run',
+      'POST /v1/site-actions/act1/run?sessionId=s1',
     ]);
     expect(JSON.parse(seen[0]?.body.toString() ?? '')).toEqual({ input_params: {}, sync: true });
   });
