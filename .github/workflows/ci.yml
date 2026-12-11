@@ -31,6 +31,7 @@ jobs:
       - run: pnpm -r typecheck
       - run: pnpm -r test
       - run: node --test tools/release/check-electron.test.mjs
+      - run: node --test tools/release/finalize-signed.test.mjs
 
   python:
     name: Python client against a running platform

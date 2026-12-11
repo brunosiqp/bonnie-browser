@@ -1,0 +1,265 @@
+name: Release build
+
+# Builds the Windows release artifacts and uploads them as a workflow artifact.
+# It never creates a release and never commits: the owner downloads the artifact and
+# publishes it with gh. See docs/ops/signing.md.
+#
+# Three modes, reported in the job summary and in the name of the uploaded artifact:
+#   unsigned   the default; the same build as before, in one electron-builder run
+#   signed     repository variable SIGNING_ENABLED is 'true' and the SignPath settings exist
+#   rehearsal  manual runs only; the signed flow with a throwaway self-signed certificate
+#              made on the runner, to exercise the flow without a signing service.
+#              Never publish a rehearsal build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: Rehearse the signing flow with a throwaway self-signed certificate (never publish the result)
+        type: boolean
+        default: false
+      update_test:
+        description: Run the update test against the built artifacts
+        type: boolean
+        default: true
+  push:
+    tags: ['v*']
+
+# contents: read  checkout, and reading the previous release for the update test.
+# actions: read   the SignPath action reads the details of this run and downloads the
+#                 unsigned workflow artifact with the workflow token. Nothing else uses it.
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  windows:
+    name: Windows release artifacts
+    # SignPath requires every job of the run to be on a GitHub-hosted runner.
+    runs-on: windows-latest
+    # Each of the two signing requests may wait for a manual approval.
+    timeout-minutes: 240
+    env:
+      # electron-builder itself signs nothing here; signing happens between its two runs.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Decide the mode
+        id: mode
+        env:
+          REHEARSAL: ${{ inputs.rehearsal }}
+          SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_APP: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_APP }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_INSTALLERS: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_INSTALLERS }}
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME does not match version $version in apps/desktop/package.json."
+          }
+          $mode = 'unsigned'
+          if ($env:REHEARSAL -eq 'true') {
+            $mode = 'rehearsal'
+          } elseif ($env:SIGNING_ENABLED -eq 'true') {
+            $required = 'SIGNPATH_API_TOKEN', 'SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG', 'SIGNPATH_ARTIFACT_CONFIGURATION_APP', 'SIGNPATH_ARTIFACT_CONFIGURATION_INSTALLERS'
+            $missing = $required | Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
+            if ($missing) {
+              Write-Host "::warning title=Signing is enabled but not configured::Missing: $($missing -join ', '). This build is NOT signed."
+            } else {
+              $mode = 'signed'
+            }
+          }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Version $version, mode: **$mode**" >> $env:GITHUB_STEP_SUMMARY
+
+      - run: pnpm -r build
+
+      # ------------------------------------------------------------ unsigned: one run, as before
+      - name: Build the installer and the portable build
+        if: steps.mode.outputs.mode == 'unsigned'
+        run: pnpm --filter @bonnie/desktop exec electron-builder --win --publish never
+
+      # ------------------------------------------------------------ signed and rehearsal: two runs
+      - name: Build the unpacked application
+        if: steps.mode.outputs.mode != 'unsigned'
+        run: pnpm --filter @bonnie/desktop exec electron-builder --win --dir --publish never
+
+      # SignPath only signs what was first stored as an artifact of this run.
+      - name: Store the unsigned application executable
+        id: unsigned-app
+        if: steps.mode.outputs.mode == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-app
+          path: release/win-unpacked/Bonnie.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the application executable
+        if: steps.mode.outputs.mode == 'signed'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_APP }}
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signing/app
+          parameters: |
+            version: ${{ toJSON(steps.mode.outputs.version) }}
+
+      - name: Put the signed application executable in place
+        if: steps.mode.outputs.mode == 'signed'
+        run: |
+          $signed = 'signing/app/Bonnie.exe'
+          if (-not (Test-Path $signed)) { throw "The signing service did not return $signed." }
+          $signature = Get-AuthenticodeSignature $signed
+          Write-Host "Bonnie.exe: $($signature.Status), $($signature.SignerCertificate.Subject)"
+          if (-not $signature.SignerCertificate -or $signature.Status -in 'NotSigned', 'HashMismatch') { throw 'Bonnie.exe came back without a usable signature.' }
+          if ($signature.Status -ne 'Valid') { Write-Host "::warning::The signature of Bonnie.exe is $($signature.Status). This is expected only with a test-signing policy." }
+          Copy-Item $signed release/win-unpacked/Bonnie.exe -Force
+
+      - name: 'Rehearsal: sign the application executable with a throwaway certificate'
+        if: steps.mode.outputs.mode == 'rehearsal'
+        run: |
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Bonnie signing rehearsal (not for release)' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+          "REHEARSAL_THUMBPRINT=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+          $file = 'release/win-unpacked/Bonnie.exe'
+          $before = (Get-Item $file).Length
+          Set-AuthenticodeSignature -FilePath $file -Certificate $certificate -HashAlgorithm SHA256 | Out-Null
+          $signature = Get-AuthenticodeSignature $file
+          if ($signature.SignerCertificate.Thumbprint -ne $certificate.Thumbprint -or (Get-Item $file).Length -le $before) { throw 'The rehearsal signature was not applied to Bonnie.exe.' }
+
+      # The installer and the portable build are made from the directory as it is now, so
+      # they contain the signed executable. electron-builder does not repack or edit it.
+      - name: Build the installer and the portable build from the unpacked application
+        if: steps.mode.outputs.mode != 'unsigned'
+        run: pnpm --filter @bonnie/desktop exec electron-builder --win --prepackaged "$env:GITHUB_WORKSPACE\release\win-unpacked" --publish never
+
+      - name: Store the unsigned installer and portable build
+        id: unsigned-installers
+        if: steps.mode.outputs.mode == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installers
+          path: |
+            release/Bonnie-Setup-*-x64.exe
+            release/Bonnie-Portable-*-x64.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the installer and the portable build
+        if: steps.mode.outputs.mode == 'signed'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_INSTALLERS }}
+          github-artifact-id: ${{ steps.unsigned-installers.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signing/installers
+          parameters: |
+            version: ${{ toJSON(steps.mode.outputs.version) }}
+
+      - name: Put the signed installer and portable build in place
+        if: steps.mode.outputs.mode == 'signed'
+        env:
+          VERSION: ${{ steps.mode.outputs.version }}
+        run: |
+          foreach ($name in "Bonnie-Setup-$env:VERSION-x64.exe", "Bonnie-Portable-$env:VERSION-x64.exe") {
+            $signed = Join-Path 'signing/installers' $name
+            if (-not (Test-Path $signed)) { throw "The signing service did not return $signed." }
+            $signature = Get-AuthenticodeSignature $signed
+            Write-Host "${name}: $($signature.Status), $($signature.SignerCertificate.Subject)"
+            if (-not $signature.SignerCertificate -or $signature.Status -in 'NotSigned', 'HashMismatch') { throw "$name came back without a usable signature." }
+            if ($signature.Status -ne 'Valid') { Write-Host "::warning::The signature of $name is $($signature.Status). This is expected only with a test-signing policy." }
+            Copy-Item $signed (Join-Path 'release' $name) -Force
+          }
+
+      - name: 'Rehearsal: sign the installer and the portable build with the throwaway certificate'
+        if: steps.mode.outputs.mode == 'rehearsal'
+        env:
+          VERSION: ${{ steps.mode.outputs.version }}
+        run: |
+          $certificate = Get-Item "Cert:\CurrentUser\My\$env:REHEARSAL_THUMBPRINT"
+          foreach ($name in "Bonnie-Setup-$env:VERSION-x64.exe", "Bonnie-Portable-$env:VERSION-x64.exe") {
+            $file = Join-Path 'release' $name
+            $before = (Get-Item $file).Length
+            Set-AuthenticodeSignature -FilePath $file -Certificate $certificate -HashAlgorithm SHA256 | Out-Null
+            $signature = Get-AuthenticodeSignature $file
+            if ($signature.SignerCertificate.Thumbprint -ne $certificate.Thumbprint -or (Get-Item $file).Length -le $before) { throw "The rehearsal signature was not applied to $name." }
+          }
+
+      - name: 'Rehearsal: remove the throwaway certificate'
+        if: always() && steps.mode.outputs.mode == 'rehearsal' && env.REHEARSAL_THUMBPRINT != ''
+        run: Remove-Item "Cert:\CurrentUser\My\$env:REHEARSAL_THUMBPRINT" -DeleteKey
+
+      # ------------------------------------------------------------ integrity files, all modes
+      - name: Write the SBOM and the checksums
+        run: node tools/release/build-release.mjs --skip-build
+
+      # Signing changed the installer after electron-builder described it.
+      - name: Regenerate the update manifest, the block map and the checksums
+        if: steps.mode.outputs.mode != 'unsigned'
+        run: node tools/release/finalize-signed.mjs --release-dir release
+
+      - name: Verify the release directory
+        run: node tools/release/finalize-signed.mjs --release-dir release --check
+
+      - name: Update from the previous release to this build
+        if: github.event_name != 'workflow_dispatch' || inputs.update_test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.mode.outputs.version }}
+        run: |
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-pre-releases --exclude-drafts --limit 20 --json tagName --jq '.[].tagName'
+          $previous = $tags | Where-Object { $_ -ne "v$env:CURRENT" } | Select-Object -First 1
+          if (-not $previous) { throw 'No previous release to update from.' }
+          Write-Host "Updating from $previous to $env:CURRENT"
+          gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern 'Bonnie-Setup-*-x64.exe' --dir previous
+          $installer = Get-ChildItem previous -Filter 'Bonnie-Setup-*-x64.exe' | Select-Object -First 1
+          node tools/release/update-e2e.mjs --previous $installer.FullName --release-dir release
+          if ($LASTEXITCODE -ne 0) { throw "The update test failed with status $LASTEXITCODE." }
+
+      - name: Summary
+        run: |
+          '```' >> $env:GITHUB_STEP_SUMMARY
+          Get-Content release/SHA256SUMS.txt >> $env:GITHUB_STEP_SUMMARY
+          '```' >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bonnie-windows-${{ steps.mode.outputs.mode }}
+          path: |
+            release/Bonnie-Setup-*-x64.exe
+            release/Bonnie-Setup-*-x64.exe.blockmap
+            release/Bonnie-Portable-*-x64.exe
+            release/Bonnie-*-sbom.cdx.json
+            release/latest.yml
+            release/SHA256SUMS.txt
+          if-no-files-found: error

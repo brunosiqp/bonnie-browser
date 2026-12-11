@@ -3,10 +3,11 @@
 // Output in release/: installer, portable build, update manifest, SBOM (CycloneDX JSON) and
 // SHA256SUMS.txt covering every file meant to be attached to a GitHub release.
 import { execSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeChecksums } from './finalize-signed.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const releaseDir = join(root, 'release');
@@ -54,10 +55,9 @@ const sbomName = `Bonnie-${version}-sbom.cdx.json`;
 writeFileSync(join(releaseDir, sbomName), JSON.stringify(sbom, null, 2));
 
 // ------------------------------------------------------------- checksums
-const wanted = (name) => name.includes(`-${version}-`) || name === 'latest.yml';
-const files = readdirSync(releaseDir).filter((name) => wanted(name) && /\.(exe|blockmap|yml|json)$/.test(name)).sort();
-const lines = files.map((name) => `${createHash('sha256').update(readFileSync(join(releaseDir, name))).digest('hex')}  ${name}`);
-writeFileSync(join(releaseDir, 'SHA256SUMS.txt'), `${lines.join('\n')}\n`);
+// The selection of files and the format are shared with finalize-signed.mjs, which writes
+// this file again after code signing.
+const lines = await writeChecksums(releaseDir, version);
 
 for (const required of [`Bonnie-Setup-${version}-x64.exe`, `Bonnie-Portable-${version}-x64.exe`, 'latest.yml']) {
   if (!existsSync(join(releaseDir, required))) {
