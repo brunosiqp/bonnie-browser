@@ -230,7 +230,13 @@ if (/checksum mismatch/i.test(readLogs(userData))) fail('the checksum of the rea
 step(`downloaded and verified (requests: ${[...new Set(feed.requested)].join(', ')})`);
 
 // Closing the windows quits the app, and the pending update is installed on quit.
-execFileSync('taskkill', ['/PID', String(child.pid), '/T'], { stdio: 'ignore' });
+// Without /F the windows are asked to close. taskkill reports the helper processes it
+// could not ask, so its status says nothing; the wait below is the check.
+try {
+  execFileSync('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore' });
+} catch {
+  /* decided by the wait */
+}
 for (let attempt = 0; attempt < 60 && isRunning(child.pid); attempt += 1) await sleep(500);
 if (isRunning(child.pid)) fail('the app did not quit when its windows were closed');
 step('the app quit; waiting for the installer');
