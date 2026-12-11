@@ -30,6 +30,29 @@ jobs:
       - run: pnpm -r build
       - run: pnpm -r typecheck
       - run: pnpm -r test
+      - run: node --test tools/release/check-electron.test.mjs
+
+  python:
+    name: Python client against a running platform
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: sdks/python
+      BONNIE_CHROMIUM_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      - run: python -m pip install playwright==1.65.3
+      - run: python -m unittest discover -s sdks/python/tests -t sdks/python -v
+      - run: node tools/sdk/with-platform.mjs -- python -m unittest discover -s sdks/python/tests -t sdks/python -v
 
   windows:
     name: Windows build, end-to-end tests and installer
@@ -55,6 +78,21 @@ jobs:
             release/*.yml
             release/*.blockmap
           if-no-files-found: error
+      - name: The default profile never opens a debugging port
+        run: node tools/release/check-debug-port.mjs release/win-unpacked/Bonnie.exe
+      - name: Update from the previous release to this build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $current = (Get-Content apps/desktop/package.json | ConvertFrom-Json).version
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-pre-releases --exclude-drafts --limit 20 --json tagName --jq '.[].tagName'
+          $previous = $tags | Where-Object { $_ -ne "v$current" } | Select-Object -First 1
+          if (-not $previous) { throw 'No previous release to update from.' }
+          Write-Host "Updating from $previous to $current"
+          gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern 'Bonnie-Setup-*-x64.exe' --dir previous
+          $installer = Get-ChildItem previous -Filter 'Bonnie-Setup-*-x64.exe' | Select-Object -First 1
+          node tools/release/update-e2e.mjs --previous $installer.FullName --release-dir release
 
   server:
     name: Server mode image

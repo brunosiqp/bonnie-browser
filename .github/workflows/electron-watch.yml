@@ -1,0 +1,64 @@
+name: Electron release watch
+
+# Opens an issue when the Electron line in use has a newer patch, or is no
+# longer supported. It never commits and never publishes anything.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    name: Compare the locked Electron with the published releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: check
+        run: |
+          node tools/release/check-electron.mjs > report.json
+          cat report.json
+          {
+            echo "action=$(node -p "require('./report.json').actionNeeded")"
+            echo "security=$(node -p "require('./report.json').security")"
+            echo "current=$(node -p "require('./report.json').current")"
+            echo "latest=$(node -p "require('./report.json').latestInLine")"
+            echo "supported=$(node -p "require('./report.json').supported")"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.action == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.check.outputs.current }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          SECURITY: ${{ steps.check.outputs.security }}
+          SUPPORTED: ${{ steps.check.outputs.supported }}
+        run: |
+          if [ "$SUPPORTED" = "false" ]; then
+            title="Electron $CURRENT is on an unsupported line"
+          else
+            title="Electron $LATEST is available (in use: $CURRENT)"
+          fi
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
+          if [ "$existing" != "0" ]; then
+            echo "An issue with this title is already open."
+            exit 0
+          fi
+          labels="enhancement"
+          if [ "$SECURITY" = "true" ] || [ "$SUPPORTED" = "false" ]; then labels="security"; fi
+          {
+            echo "The scheduled release check found an Electron update."
+            echo
+            echo '```json'
+            cat report.json
+            echo '```'
+            echo
+            echo "Follow docs/ops/chromium-patches.md. The goal is a Bonnie release within 3 days of an Electron security release."
+          } > body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label "$labels" --body-file body.md

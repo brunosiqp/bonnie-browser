@@ -2,7 +2,10 @@
 // Builds the compatibility matrix between a reference API description and the
 // routes registered on the platform.
 //
-//   node compat-matrix.mjs <reference openapi .yaml|.json> [--out <file>]
+//   node compat-matrix.mjs <reference openapi .yaml|.json> [--out <file>] [--validation <file>]
+//
+// `--validation` names the result of tools/contract/schema-validate.mjs (default:
+// docs/api/validation.json). It adds the third level, "validated by schema".
 //
 // The reference file is only read: nothing but the method and the path of each
 // operation is taken from it, and it is never copied anywhere.
@@ -17,7 +20,7 @@
 //   - GET routes only: the route is also called once with the API key on a
 //     throwaway platform (temporary data directory, no browser session).
 // Nothing but GET is ever sent, so no handler that changes state runs.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, importBuilt, readFlag, startThrowawayPlatform } from './lib.mjs';
@@ -140,6 +143,58 @@ function table(rows) {
   return lines.join('\n');
 }
 
+const mark = (value) => (value ? 'yes' : 'no');
+
+/** One row per reference route with the three levels side by side. */
+function levelTable(rows) {
+  const lines = ['| Method | Path | Registered | Implemented | Validated by schema |', '| --- | --- | :---: | :---: | --- |'];
+  for (const row of rows) {
+    lines.push(`| ${row.method} | \`${row.path}\` | ${mark(row.registered)} | ${mark(row.implemented)} | ${row.validation} |`);
+  }
+  return lines.join('\n');
+}
+
+/** Why a route answers 501. Keyed by the normalized route. */
+const STUB_REASONS = {
+  'GET /v1/agent-access/appendix/{}':
+    'The reference service publishes supplementary access documents of its own here. A local platform has no such documents, and inventing them would mislead the agents that read them.',
+  'POST /v2/tasks/generate':
+    'Generating a task from a description needs a language model, and no model is included. Tasks are written as definitions, or recorded, and the browsing agent runs with a provider that the user adds.',
+  'GET /v2/tasks/{}/generation-status': 'Status of the generation above. It exists only together with it.',
+};
+
+/** Turns the output of schema-validate.mjs into a label per normalized route. */
+function readValidation(file) {
+  if (!file) return null;
+  const { summary, operations } = JSON.parse(readFileSync(file, 'utf8'));
+  const labels = new Map();
+  for (const operation of operations) {
+    // The reference marks most response fields optional, so a body with other field names
+    // still passes its schema. When the platform returned fields the reference does not
+    // name and never returned fields it does name, the shapes differ: not validated.
+    const never = operation.referenceFieldsNeverReturned ?? [];
+    const outside = operation.fieldsOutsideTheReference ?? [];
+    if (operation.level === 'validated' && never.length > 0 && outside.length > 0) {
+      operation.level = 'differences';
+      operation.failures = [
+        ...never.slice(0, 8).map((field) => ({ label: `response ${field}: named by the reference, never returned`, count: 1 })),
+        ...outside.slice(0, 8).map((field) => ({ label: `response ${field}: returned, not named by the reference`, count: 1 })),
+      ];
+    }
+    const clients = operation.clients?.length ? ` (${operation.clients.join(', ')})` : '';
+    const label =
+      operation.level === 'validated'
+        ? `yes${clients}`
+        : operation.level === 'differences'
+          ? `differences: ${operation.failures.length}`
+          : operation.level === 'no successful call'
+            ? 'no: no successful call'
+            : 'no: not exercised';
+    labels.set(routeKey(operation.method, operation.path), { label, operation });
+  }
+  return { summary, labels };
+}
+
 const bySortKey = (left, right) =>
   left.path === right.path ? METHODS.indexOf(left.method) - METHODS.indexOf(right.method) : left.path < right.path ? -1 : 1;
 
@@ -155,6 +210,8 @@ function groupByArea(rows) {
 async function main() {
   const args = process.argv.slice(2);
   const out = path.resolve(readFlag(args, '--out') ?? path.join(REPO_ROOT, 'docs/api/compatibility.md'));
+  const validationFile = readFlag(args, '--validation') ?? path.join(REPO_ROOT, 'docs/api/validation.json');
+  const validation = existsSync(validationFile) ? readValidation(validationFile) : null;
   const referenceFile = args[0];
   if (!referenceFile) {
     console.error('Usage: node compat-matrix.mjs <reference openapi .yaml|.json> [--out <file>]');
@@ -197,7 +254,18 @@ async function main() {
       const key = routeKey(route.method, route.path);
       const found = registered.get(key);
       if (found) matched.add(key);
-      return { method: route.method, path: route.path, status: !found ? 'missing' : found.stub ? 'stub (501)' : 'implemented' };
+      const checked = validation?.labels.get(key);
+      return {
+        method: route.method,
+        path: route.path,
+        key,
+        status: !found ? 'missing' : found.stub ? 'stub (501)' : 'implemented',
+        registered: Boolean(found),
+        implemented: Boolean(found) && !found.stub,
+        validated: checked?.operation.level === 'validated',
+        validation: !found ? 'no' : found.stub ? 'no: answers 501' : (checked?.label ?? 'no: not exercised'),
+        failures: checked?.operation.level === 'differences' ? checked.operation.failures : [],
+      };
     })
     .sort(bySortKey);
 
@@ -212,6 +280,7 @@ async function main() {
   const stubs = count('stub (501)');
   const missing = count('missing');
   const percent = (value) => `${((value / total) * 100).toFixed(1)}%`;
+  const validatedCount = rows.filter((row) => row.validated).length;
 
   const lines = [
     '# API compatibility matrix',
@@ -220,32 +289,70 @@ async function main() {
     'A route matches when the method and the path are equal once parameter names are ignored',
     '(`{id}`, `{session_id}` and `:sessionId` are the same placeholder).',
     '',
-    'Produced by `tools/contract/compat-matrix.mjs`; do not edit by hand. A matching route says the endpoint exists,',
-    'not that every request and response field is equivalent.',
+    'Produced by `tools/contract/compat-matrix.mjs`; do not edit by hand.',
+    '',
+    '## The three levels',
+    '',
+    'Every route of the reference API is rated on three levels. Each level includes the one before it.',
+    '',
+    '1. **Registered.** The platform has a route with the same method and path.',
+    '2. **Implemented.** The route does its work. A registered route that is not implemented answers `501`.',
+    '3. **Validated by schema.** A client library of the reference API called the route on a running platform,',
+    '   at least one call succeeded, and every request body and every successful response body matched the',
+    '   schemas of the reference description. The label names the client that made the calls.',
+    '',
+    'A route that is implemented but not validated is not known to be wrong. Either no client called it in the',
+    'validation run, no call succeeded there (some routes need a language model, a third-party account or a',
+    'second machine), or a field differed. Differences are listed at the end.',
     '',
     '## Summary',
     '',
-    '| Status | Routes | Share |',
+    '| Level | Routes | Share |',
     '| --- | ---: | ---: |',
-    `| implemented | ${implemented} | ${percent(implemented)} |`,
-    `| stub (501) | ${stubs} | ${percent(stubs)} |`,
-    `| missing | ${missing} | ${percent(missing)} |`,
+    `| 1. registered | ${implemented + stubs} | ${percent(implemented + stubs)} |`,
+    `| 2. implemented | ${implemented} | ${percent(implemented)} |`,
+    `| 3. validated by schema | ${validatedCount} | ${percent(validatedCount)} |`,
     `| **reference API total** | **${total}** | 100.0% |`,
     '',
-    `Registered (implemented or stub): ${implemented + stubs} of ${total} (${percent(implemented + stubs)}).`,
+    `Not registered: ${missing}. Registered and answering \`501\`: ${stubs}.`,
     `Routes of the platform that the reference API does not have: ${extras.length}.`,
-    '',
-    '## Reference API routes by area',
-    '',
-    '| Area | implemented | stub (501) | missing | Total |',
-    '| --- | ---: | ---: | ---: | ---: |',
   ];
+  if (validation) {
+    lines.push(
+      '',
+      `The validation run recorded ${validation.summary.exchanges} calls. Of the implemented routes, ` +
+        `${rows.filter((row) => row.implemented && row.failures.length > 0).length} showed a difference, ` +
+        `${rows.filter((row) => row.implemented && row.validation === 'no: no successful call').length} had no successful call and ` +
+        `${rows.filter((row) => row.implemented && row.validation === 'no: not exercised').length} were not called.`,
+    );
+  } else {
+    lines.push('', 'No validation run is recorded, so level 3 is empty.');
+  }
+
+  lines.push('', '## Routes that answer 501', '');
+  const stubRows = rows.filter((row) => row.status === 'stub (501)');
+  if (stubRows.length === 0) lines.push('None.');
+  else {
+    lines.push('| Method | Path | Reason |', '| --- | --- | --- |');
+    for (const row of stubRows) lines.push(`| ${row.method} | \`${row.path}\` | ${STUB_REASONS[row.key] ?? 'No local implementation.'} |`);
+  }
+
+  lines.push('', '## Reference API routes by area', '', '| Area | Registered | Implemented | Validated | Total |', '| --- | ---: | ---: | ---: | ---: |');
   const areas = groupByArea(rows);
   for (const [area, areaRows] of areas) {
-    const of = (status) => areaRows.filter((row) => row.status === status).length;
-    lines.push(`| ${area} | ${of('implemented')} | ${of('stub (501)')} | ${of('missing')} | ${areaRows.length} |`);
+    const of = (field) => areaRows.filter((row) => row[field]).length;
+    lines.push(`| ${area} | ${of('registered')} | ${of('implemented')} | ${of('validated')} | ${areaRows.length} |`);
   }
-  for (const [area, areaRows] of areas) lines.push('', `### ${area}`, '', table(areaRows));
+  for (const [area, areaRows] of areas) lines.push('', `### ${area}`, '', levelTable(areaRows));
+
+  const differing = rows.filter((row) => row.failures.length > 0);
+  lines.push('', '## Differences found by the validation run', '');
+  if (differing.length === 0) lines.push('None.');
+  for (const row of differing) {
+    lines.push(`### ${row.method} \`${row.path}\``, '');
+    for (const failure of row.failures.slice(0, 15)) lines.push(`- ${failure.label}`);
+    lines.push('');
+  }
 
   lines.push('', '## Routes only the platform has', '');
   if (extras.length === 0) lines.push('None.');
@@ -255,7 +362,7 @@ async function main() {
   writeFileSync(out, `${lines.join('\n').trimEnd()}\n`, 'utf8');
 
   console.log(`Wrote ${path.relative(REPO_ROOT, out)}`);
-  console.log(JSON.stringify({ reference: total, implemented, stub: stubs, missing, extras: extras.length, registered: definitions.length }));
+  console.log(JSON.stringify({ reference: total, implemented, stub: stubs, missing, validated: validatedCount, extras: extras.length, registered: definitions.length }));
   if (disagreements.length) {
     console.log('Source inspection and GET probe disagree (the probe wins):');
     for (const entry of disagreements) console.log(`  ${entry}`);

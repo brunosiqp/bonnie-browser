@@ -1,0 +1,2987 @@
+{
+ "summary": {
+  "operations": 140,
+  "validated": 90,
+  "differences": 16,
+  "noSuccessfulCall": 11,
+  "notExercised": 23,
+  "exchanges": 245,
+  "exchangesOutsideTheReference": 0
+ },
+ "operations": [
+  {
+   "method": "GET",
+   "path": "/v1/agent-access",
+   "hidden": true,
+   "level": "differences",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response purpose: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response docs: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response credits: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response ttl_seconds: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response limits: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response flow: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response identity: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response next: required field is missing",
+     "count": 1
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "credits",
+    "docs",
+    "flow",
+    "identity",
+    "limits",
+    "next",
+    "purpose",
+    "ttl_seconds"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/agent-access",
+   "level": "not exercised",
+   "exchanges": 0,
+   "hidden": true
+  },
+  {
+   "method": "GET",
+   "path": "/v1/agent-access/appendix/{appendixRef}",
+   "level": "not exercised",
+   "exchanges": 0,
+   "hidden": true
+  },
+  {
+   "method": "GET",
+   "path": "/v1/agent-access/challenge",
+   "hidden": true,
+   "level": "no successful call",
+   "exchanges": 1,
+   "statuses": {
+    "400": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "400"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/applications",
+   "level": "validated",
+   "exchanges": 4,
+   "statuses": {
+    "200": 4
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "applications"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/applications",
+   "level": "differences",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (status): status 200 is not one the reference lists (201, 400, 500)",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/applications/{applicationId}",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "success"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/applications/{applicationId}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "auth_methods",
+    "created_at",
+    "description",
+    "id",
+    "identity_count",
+    "name",
+    "updated_at",
+    "url"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/applications/{applicationId}/auth-flows",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "auth_flows"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/applications/{applicationId}/auth-flows",
+   "level": "differences",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (status): status 200 is not one the reference lists (201, 400, 500)",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/applications/{applicationId}/auth-flows/{authFlowId}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "success"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "PATCH",
+   "path": "/v1/applications/{applicationId}/auth-flows/{authFlowId}",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "created_at",
+    "custom_fields",
+    "description",
+    "id",
+    "is_recommended",
+    "methods",
+    "name",
+    "updated_at"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/applications/{applicationId}/identities",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "identities"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/applications/{applicationId}/tokens",
+   "level": "differences",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (status): status 200 is not one the reference lists (201, 400, 404, 500)",
+     "count": 1
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/batch-sessions",
+   "level": "differences",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response data.batches[].actual_completion_time: null is not allowed",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/batch-sessions",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/batch-sessions/{batch_id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.errors"
+   ],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/batch-sessions/{batch_id}",
+   "level": "differences",
+   "exchanges": 4,
+   "statuses": {
+    "200": 4
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response data.error: null is not allowed",
+     "count": 4
+    },
+    {
+     "label": "response data.sessions[].error: null is not allowed",
+     "count": 4
+    },
+    {
+     "label": "response data.actual_completion_time: null is not allowed",
+     "count": 2
+    },
+    {
+     "label": "response data.sessions[].completed_at: null is not allowed",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.cancelled_requests",
+    "data.metadata"
+   ]
+  },
+  {
+   "method": "PATCH",
+   "path": "/v1/batch-sessions/{batch_id}",
+   "level": "no successful call",
+   "exchanges": 1,
+   "statuses": {
+    "409": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/batch-sessions/{batch_id}/retry",
+   "level": "no successful call",
+   "exchanges": 1,
+   "statuses": {
+    "400": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/billing",
+   "level": "differences",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response data.credits_used: required field is missing",
+     "count": 3
+    },
+    {
+     "label": "response data.included_credits: required field is missing",
+     "count": 3
+    },
+    {
+     "label": "response data.tier: required field is missing",
+     "count": 3
+    },
+    {
+     "label": "response data.credits: expected number, got object",
+     "count": 3
+    },
+    {
+     "label": "response data.billing_period: expected string, got object",
+     "count": 3
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.cost_limit",
+    "data.credits_used",
+    "data.gifts_balance",
+    "data.included_credits",
+    "data.max_concurrent_browsers",
+    "data.tier",
+    "usage"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.limits",
+    "data.plan",
+    "data.total_cost",
+    "data.usage"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/certificates",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data[].fingerprint256",
+    "data[].subject",
+    "data[].validTo"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/certificates",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.fingerprint256",
+    "data.subject",
+    "data.validTo"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/certificates/{name}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/events/{event_name}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/events/{event_name}/wait",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 2,
+    "408": 1
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/extensions",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data[].manifest.permissions"
+   ],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/extensions",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.manifest.permissions"
+   ],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/extensions/{id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.data"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.status"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/extensions/{id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "manifest.permissions"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/identities",
+   "level": "differences",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (status): status 200 is not one the reference lists (201, 400, 500)",
+     "count": 3
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/identities/dynamic/finalize/{session_id}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/identities/dynamic/resolve/{session_id}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/identities/dynamic/start/{session_id}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/identities/dynamic/state/{session_id}",
+   "level": "no successful call",
+   "exchanges": 1,
+   "statuses": {
+    "404": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/identities/{identityId}",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "message"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/identities/{identityId}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "created_at",
+    "id",
+    "metadata",
+    "name",
+    "source",
+    "status",
+    "updated_at"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/v1/identities/{identityId}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "id",
+    "metadata",
+    "name",
+    "updated_at"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/identities/{identityId}/reauthenticate",
+   "level": "differences",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response identityId: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response async: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response sessionId: required field is missing",
+     "count": 1
+    },
+    {
+     "label": "response auth_status: required field is missing",
+     "count": 1
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "async",
+    "auth_status",
+    "identityId",
+    "method",
+    "sessionId"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/integrations",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.integrations"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.count",
+    "data.items"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/integrations",
+   "level": "no successful call",
+   "exchanges": 2,
+   "statuses": {
+    "400": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/integrations/{integrationId}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/profiles",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/profiles",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/profiles/{name}",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 2,
+    "409": 1
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "409"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/profiles/{name}",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions",
+   "level": "validated",
+   "exchanges": 4,
+   "statuses": {
+    "200": 4
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [
+    "playground"
+   ],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.sessions[].driver",
+    "data.sessions[].end_reason",
+    "data.sessions[].ended_at",
+    "data.sessions[].profile_name"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions",
+   "level": "validated",
+   "exchanges": 5,
+   "statuses": {
+    "200": 4,
+    "409": 1
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "409"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.live_view_read_only_url",
+    "data.scoped_access_tokens"
+   ],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/sessions/all",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.count"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/all/status",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/async",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/async/{request_id}/status",
+   "level": "differences",
+   "exchanges": 4,
+   "statuses": {
+    "200": 4
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response data.session.status: value is not one of the 5 allowed values",
+     "count": 4
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.session.error",
+    "data.session.item_index",
+    "data.session.metadata",
+    "data.session.retry_count"
+   ],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/history",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data[].ai_steps",
+    "data[].credits_used",
+    "data[].network_bytes_total",
+    "data[].proxy_bytes",
+    "data[].screenshots",
+    "data[].session_hours"
+   ],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/pending-interventions",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{sessionId}/agent/files",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.count"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/agent/files",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.file_paths",
+    "data.message"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.files"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{sessionId}/clipboard",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/clipboard",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/copy",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/drag-and-drop",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/goto",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/keyboard/shortcut",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/keyboard/type",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/mouse/click",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/mouse/doubleClick",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/mouse/down",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/mouse/move",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/mouse/up",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/paste",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{sessionId}/screenshot",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/scroll",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{sessionId}/uploads",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.file_paths"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.attached",
+    "data.file_name",
+    "data.file_path",
+    "data.size"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/sessions/{session_id}",
+   "level": "validated",
+   "exchanges": 6,
+   "statuses": {
+    "200": 6
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}",
+   "level": "validated",
+   "exchanges": 4,
+   "statuses": {
+    "200": 3,
+    "404": 1
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.connections",
+    "data.driver",
+    "data.end_reason",
+    "data.ended_at",
+    "data.error",
+    "data.headless",
+    "data.history",
+    "data.ready_at"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{session_id}/agent/pause",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/agent/requested-human-intervention",
+   "level": "differences",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response data.status: required field is missing",
+     "count": 2
+    },
+    {
+     "label": "response data.requests: required field is missing",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.message",
+    "data.requests",
+    "data.status"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.count",
+    "data.items",
+    "data.paused"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{session_id}/agent/respond-to-human-intervention",
+   "level": "no successful call",
+   "exchanges": 1,
+   "statuses": {
+    "404": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{session_id}/agent/resume",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/downloads",
+   "level": "differences",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (body): media type application/zip is not one the reference lists (application/json)",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/pages",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/recordings",
+   "level": "validated",
+   "exchanges": 4,
+   "statuses": {
+    "200": 4
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": [
+    "data.items[].frame_count",
+    "data.items[].status"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{session_id}/recordings/pause",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 1,
+    "400": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "400"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.data"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.status"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/recordings/primary/fetch",
+   "level": "differences",
+   "exchanges": 3,
+   "statuses": {
+    "200": 1,
+    "404": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (body): media type video/x-motion-jpeg is not one the reference lists (video/mp4)",
+     "count": 1
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{session_id}/recordings/resume",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 1,
+    "400": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "400"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.data"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.status"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/sessions/{session_id}/recordings/{recording_id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 1,
+    "404": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "404"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/sessions/{session_id}/tags",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/tags",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "PUT",
+   "path": "/v1/sessions/{session_id}/tags",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/tokens",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/sessions/{session_id}/tokens",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/sessions/{session_id}/tokens/{token_id}",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/sessions/{session_id}/tokens/{token_id}",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task",
+   "level": "differences",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response data.tasks: required field is missing",
+     "count": 2
+    },
+    {
+     "label": "response data.total: required field is missing",
+     "count": 2
+    },
+    {
+     "label": "response data.page: required field is missing",
+     "count": 2
+    },
+    {
+     "label": "response data.limit: required field is missing",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "data.limit",
+    "data.page",
+    "data.tasks",
+    "data.total"
+   ],
+   "fieldsOutsideTheReference": [
+    "data.count",
+    "data.items"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/task",
+   "level": "no successful call",
+   "exchanges": 2,
+   "statuses": {
+    "400": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/task/run",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/task/run/{taskName}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/task/{taskId}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "PUT",
+   "path": "/v1/task/{taskId}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/task/{taskId}/deploy",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}/draft",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/task/{taskId}/draft",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}/executions",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}/executions/{executionId}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}/latest",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}/versions",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/task/{taskId}/{taskVersion}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "GET",
+   "path": "/v1/task/{taskId}/{taskVersion}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/task/{taskId}/{taskVersion}",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v1/tools/execute-code",
+   "level": "differences",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response success: required field is missing",
+     "count": 3
+    },
+    {
+     "label": "response message: required field is missing",
+     "count": 3
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [
+    "error",
+    "executionResultId",
+    "message",
+    "output",
+    "success"
+   ],
+   "fieldsOutsideTheReference": [
+    "data"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/v1/tools/fetch/webpage",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/tools/page-pdf",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "200": 3
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/tools/perform-web-task",
+   "level": "no successful call",
+   "exchanges": 2,
+   "statuses": {
+    "412": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "412"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/tools/perform-web-task/{workflowId}/status",
+   "level": "no successful call",
+   "exchanges": 2,
+   "statuses": {
+    "404": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "404"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/tools/screenshot",
+   "level": "differences",
+   "exchanges": 4,
+   "statuses": {
+    "200": 4
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [
+    {
+     "label": "response (body): media type image/jpeg is not one the reference lists (image/png)",
+     "count": 2
+    }
+   ],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/volumes",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes/by-name/{name}",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/volumes/{volume_id}",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes/{volume_id}",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/volumes/{volume_id}/directories",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/volumes/{volume_id}/files",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes/{volume_id}/files",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/volumes/{volume_id}/files",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes/{volume_id}/files/download",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes/{volume_id}/files/stat",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/volumes/{volume_id}/files/upload-url",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/volumes/{volume_id}/paths",
+   "level": "validated",
+   "exchanges": 1,
+   "statuses": {
+    "200": 1
+   },
+   "clients": [
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/webhooks",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/webhooks",
+   "level": "validated",
+   "exchanges": 3,
+   "statuses": {
+    "201": 2,
+    "400": 1
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "DELETE",
+   "path": "/v1/webhooks/{id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/webhooks/{id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "PATCH",
+   "path": "/v1/webhooks/{id}",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v1/webhooks/{id}/events",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/webhooks/{id}/rotate-secret",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "200": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v1/webhooks/{id}/test",
+   "level": "validated",
+   "exchanges": 2,
+   "statuses": {
+    "202": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "POST",
+   "path": "/v2/tasks/generate",
+   "level": "no successful call",
+   "exchanges": 2,
+   "statuses": {
+    "501": 2
+   },
+   "clients": [
+    "py",
+    "ts"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [
+    "501"
+   ],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v2/tasks/runs/{runId}/status",
+   "level": "no successful call",
+   "exchanges": 1,
+   "statuses": {
+    "404": 1
+   },
+   "clients": [
+    "py"
+   ],
+   "failures": [],
+   "extraRequestFields": [],
+   "extraQueryParameters": [],
+   "unlistedStatuses": [],
+   "errorBodyNotes": [],
+   "formatNotes": [],
+   "referenceFieldsNeverReturned": [],
+   "fieldsOutsideTheReference": []
+  },
+  {
+   "method": "GET",
+   "path": "/v2/tasks/{taskId}/generation-status",
+   "level": "not exercised",
+   "exchanges": 0
+  },
+  {
+   "method": "POST",
+   "path": "/v2/tasks/{taskId}/run",
+   "level": "not exercised",
+   "exchanges": 0
+  }
+ ]
+}

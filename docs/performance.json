@@ -1,0 +1,88 @@
+{
+  "measuredAt": "2026-12-11",
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "logicalCores": 12,
+    "memoryGb": 16,
+    "os": "Windows 11 Pro 10.0.26300"
+  },
+  "method": {
+    "runs": 5,
+    "settleMs": 20000,
+    "idleMs": 30000
+  },
+  "browsers": {
+    "Bonnie": {
+      "version": "1.0.0.0",
+      "start": {
+        "medianMs": 556,
+        "samplesMs": [
+          523,
+          539,
+          556,
+          566,
+          581
+        ]
+      },
+      "tabs10": {
+        "tabsOpen": 10,
+        "processes": 14,
+        "privateMb": 331
+      },
+      "tabs30": {
+        "tabsOpen": 30,
+        "processes": 34,
+        "privateMb": 723
+      },
+      "idleCpuPercentOfOneCore": 1
+    },
+    "Microsoft Edge": {
+      "version": "158.0.4370.61",
+      "start": {
+        "medianMs": 451,
+        "samplesMs": [
+          432,
+          435,
+          451,
+          458,
+          473
+        ]
+      },
+      "tabs10": {
+        "tabsOpen": 10,
+        "processes": 20,
+        "privateMb": 317
+      },
+      "tabs30": {
+        "tabsOpen": 30,
+        "processes": 37,
+        "privateMb": 629
+      },
+      "idleCpuPercentOfOneCore": 2.4
+    },
+    "Google Chrome": {
+      "version": "160.0.8195.19",
+      "start": {
+        "medianMs": 331,
+        "samplesMs": [
+          318,
+          329,
+          331,
+          332,
+          369
+        ]
+      },
+      "tabs10": {
+        "tabsOpen": 10,
+        "processes": 23,
+        "privateMb": 302
+      },
+      "tabs30": {
+        "tabsOpen": 30,
+        "processes": 37,
+        "privateMb": 550
+      },
+      "idleCpuPercentOfOneCore": 1
+    }
+  }
+}
