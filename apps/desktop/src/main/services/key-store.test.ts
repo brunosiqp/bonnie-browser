@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -73,6 +73,65 @@ describe('vault key protection state', () => {
       expect(provider.recovered).toBe('reset');
       expect(logs.join('\n')).toMatch(/has been reset/);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('vault key backup copy', () => {
+  const key = Buffer.alloc(32, 9);
+  /** A wrapping for the current account that needs no helper. */
+  const wrapping = {
+    available: true,
+    protect: async (base64: string) => `account(${base64})`,
+    unprotect: async (wrapped: string) => /^account\((.*)\)$/.exec(wrapped)![1]!,
+  };
+  const none = {
+    available: false,
+    protect: vi.fn(async () => Promise.reject(new Error('not available'))),
+    unprotect: vi.fn(async () => Promise.reject(new Error('not available'))),
+  };
+
+  function scratch(): { dir: string; keyPath: string; vaultPath: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'bonnie-key-'));
+    return { dir, keyPath: join(dir, 'vault.key'), vaultPath: join(dir, 'vault.json') };
+  }
+
+  it('is written where the system wraps for the account, and opens the vault when the primary copy is lost', async () => {
+    const { dir, keyPath, vaultPath } = scratch();
+    try {
+      backend.available = true;
+      await new OsKeyProvider(keyPath, vaultPath, () => {}, wrapping).save(key);
+      await vi.waitFor(() => expect(readFileSync(`${keyPath}.bak`, 'utf8')).toBe(`account(${key.toString('base64')})`));
+      // The primary copy can no longer be unwrapped.
+      writeFileSync(keyPath, 'wrapped:AAAA');
+      const later = new OsKeyProvider(keyPath, vaultPath, () => {}, wrapping);
+      expect((await later.load())?.equals(key)).toBe(true);
+      expect(later.recovered).toBe('backup');
+      expect(readFileSync(keyPath, 'utf8').startsWith('wrapped:')).toBe(true);
+    } finally {
+      backend.available = false;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is neither written nor read where the system has no such wrapping', async () => {
+    const { dir, keyPath, vaultPath } = scratch();
+    try {
+      backend.available = true;
+      await new OsKeyProvider(keyPath, vaultPath, () => {}, none).save(key);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(existsSync(`${keyPath}.bak`)).toBe(false);
+      // A copy left by another system is not trusted to open anything.
+      writeFileSync(`${keyPath}.bak`, `account(${key.toString('base64')})`);
+      writeFileSync(keyPath, 'wrapped:AAAA');
+      const later = new OsKeyProvider(keyPath, vaultPath, () => {}, none);
+      expect(await later.load()).toBeNull();
+      expect(later.recovered).toBe('reset');
+      expect(none.protect).not.toHaveBeenCalled();
+      expect(none.unprotect).not.toHaveBeenCalled();
+    } finally {
+      backend.available = false;
       rmSync(dir, { recursive: true, force: true });
     }
   });

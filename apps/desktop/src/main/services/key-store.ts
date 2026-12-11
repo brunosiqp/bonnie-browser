@@ -1,6 +1,8 @@
 import type { KeyProvider } from '@bonnie/vault';
 import { safeStorage } from 'electron';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { hostOs } from '../os';
+import type { KeyProtection } from '../os/key-protection/types';
 import { spawnSystemProgram } from './system-exec';
 
 /**
@@ -8,8 +10,9 @@ import { spawnSystemProgram } from './system-exec';
  *
  * The primary copy is wrapped with `safeStorage`. On Windows its wrapping key lives in the
  * browser's "Local State" file, which Chromium writes lazily: a crash right after the first
- * launch can leave a wrapped key nobody can open again. A second copy, wrapped directly with
- * DPAPI for the current user, is written next to it and used when the primary one fails.
+ * launch can leave a wrapped key nobody can open again. A second copy, wrapped directly for
+ * the current account (DPAPI on Windows), is written next to it and used when the primary one
+ * fails. Systems without such a wrapping keep the primary copy only.
  * When neither opens, the unreadable vault is set aside and a fresh one is started.
  */
 export class OsKeyProvider implements KeyProvider {
@@ -25,6 +28,8 @@ export class OsKeyProvider implements KeyProvider {
     private readonly keyPath: string,
     private readonly vaultPath: string,
     private readonly log: (message: string) => void = () => {},
+    /** Wrapping for the current account used by the backup copy. Replaced in tests. */
+    private readonly protection: KeyProtection = hostOs.keyProtection,
   ) {}
 
   private get backupPath(): string {
@@ -98,9 +103,9 @@ export class OsKeyProvider implements KeyProvider {
   }
 
   private async saveBackup(key: Buffer): Promise<void> {
-    if (process.platform !== 'win32') return;
+    if (!this.protection.available) return;
     try {
-      const wrapped = await dpapi('Protect', key.toString('base64'));
+      const wrapped = await this.protection.protect(key.toString('base64'), spawnSystemProgram);
       writeFileSync(this.backupPath, wrapped, { mode: 0o600 });
     } catch (error) {
       this.log(`vault key backup failed: ${String(error)}`);
@@ -108,9 +113,9 @@ export class OsKeyProvider implements KeyProvider {
   }
 
   private async loadBackup(): Promise<Buffer | null> {
-    if (process.platform !== 'win32' || !existsSync(this.backupPath)) return null;
+    if (!this.protection.available || !existsSync(this.backupPath)) return null;
     try {
-      const plain = await dpapi('Unprotect', readFileSync(this.backupPath, 'utf8').trim());
+      const plain = await this.protection.unprotect(readFileSync(this.backupPath, 'utf8').trim(), spawnSystemProgram);
       const key = Buffer.from(plain, 'base64');
       return key.length === 32 ? key : null;
     } catch (error) {
@@ -132,32 +137,4 @@ export function parseKeyFile(text: string): { format: KeyFileFormat; payload: st
   const match = /^(wrapped|plain):(.*)$/s.exec(text.trim());
   if (match) return { format: match[1] as 'wrapped' | 'plain', payload: match[2]!.trim() };
   return { format: 'legacy', payload: text.trim() };
-}
-
-/** Runs DPAPI for the current user. The value travels over stdin, never on the command line. */
-function dpapi(operation: 'Protect' | 'Unprotect', base64: string): Promise<string> {
-  const script =
-    'Add-Type -AssemblyName System.Security;' +
-    '$i=[Convert]::FromBase64String([Console]::In.ReadLine());' +
-    `$o=[Security.Cryptography.ProtectedData]::${operation}($i,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);` +
-    '[Console]::Out.Write([Convert]::ToBase64String($o))';
-  return new Promise((resolve, reject) => {
-    const child = spawnSystemProgram('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
-    let out = '';
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error('timed out'));
-    }, 15000);
-    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString('utf8')));
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      if (code === 0 && out.trim()) resolve(out.trim());
-      else reject(new Error(`exit code ${code}`));
-    });
-    child.stdin.end(`${base64}\n`);
-  });
 }

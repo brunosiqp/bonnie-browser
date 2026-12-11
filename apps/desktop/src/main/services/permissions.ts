@@ -1,5 +1,6 @@
 import type { BrowserStore } from '@bonnie/browser-core';
 import { BaseWindow, dialog, type Session, type WebContents } from 'electron';
+import { formatList, t, type MessageKey } from '../../shared/i18n';
 
 /**
  * Granted without asking. Full screen and the pointer lock stay here because the browser
@@ -18,15 +19,15 @@ export function fixedPermission(permission: string): boolean | null {
   return ALWAYS_ALLOWED.has(permission) ? true : null;
 }
 
-const LABELS: Record<string, string> = {
-  camera: 'use your camera',
-  microphone: 'use your microphone',
-  geolocation: 'know your location',
-  notifications: 'show notifications',
-  'clipboard-read': 'read the clipboard',
-  midi: 'use your MIDI devices',
-  'display-capture': 'share your screen',
-  openExternal: 'open another application',
+const LABELS: Record<string, MessageKey> = {
+  camera: 'permissions.what.camera',
+  microphone: 'permissions.what.microphone',
+  geolocation: 'permissions.what.geolocation',
+  notifications: 'permissions.what.notifications',
+  'clipboard-read': 'permissions.what.clipboardRead',
+  midi: 'permissions.what.midi',
+  'display-capture': 'permissions.what.displayCapture',
+  openExternal: 'permissions.what.openExternal',
 };
 
 function names(permission: string, mediaTypes?: readonly string[]): string[] {
@@ -90,15 +91,15 @@ export function attachPermissions(
     if (values.includes('block')) return callback(false);
     if (values.every((value) => value === 'allow')) return callback(true);
     const host = new URL(origin).host;
-    const what = wanted.map((name) => LABELS[name] ?? name).join(' and ');
+    const what = formatList(wanted.map((name) => (LABELS[name] ? t(LABELS[name]) : name)));
     const parent = BaseWindow.getFocusedWindow() ?? BaseWindow.getAllWindows()[0];
     const box = {
       type: 'question' as const,
-      buttons: ['Allow', 'Don’t Allow'],
+      buttons: [t('permissions.allow'), t('permissions.deny')],
       defaultId: 1,
       cancelId: 1,
-      message: `Allow “${host}” to ${what}?`,
-      checkboxLabel: options.persist ? 'Remember my decision for this site' : undefined,
+      message: t('permissions.question', { host, what }),
+      checkboxLabel: options.persist ? t('permissions.remember') : undefined,
       checkboxChecked: false,
     };
     void (parent ? dialog.showMessageBox(parent, box) : dialog.showMessageBox(box)).then(({ response, checkboxChecked }) => {

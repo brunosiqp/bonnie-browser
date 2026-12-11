@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CrxError, extensionIdFromPublicKey, verifyCrx3, type CrxVerifyOptions } from './crx3';
+import { t } from '../../shared/i18n';
 import { ArchiveError, extractArchive, type ArchiveLimits } from './extension-zip';
 
 export interface UnpackOptions extends CrxVerifyOptions {
@@ -106,14 +107,14 @@ export function unpackVerifiedPackage(crx: Buffer, targetDir: string, options: U
 export function installErrorMessage(error: CrxError): string {
   switch (error.code) {
     case 'id-mismatch':
-      return 'The package does not belong to the requested extension. The extension was not installed.';
+      return t('extensions.error.idMismatch');
     case 'publisher':
-      return 'The package is not signed by the Chrome Web Store. The extension was not installed.';
+      return t('extensions.error.publisher');
     case 'format':
     case 'signature':
-      return 'The package signature is not valid. The extension was not installed.';
+      return t('extensions.error.signature');
     case 'archive':
     case 'manifest':
-      return 'The package contents are not valid. The extension was not installed.';
+      return t('extensions.error.contents');
   }
 }

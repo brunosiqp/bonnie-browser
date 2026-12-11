@@ -1,48 +1,26 @@
 import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
 import nodePath from 'node:path';
 import type { Readable, Writable } from 'node:stream';
+import { hostPlatform, osFor } from '../os';
+import type { SystemProgram } from '../os/paths/types';
 
 /**
  * The only place of the main process that starts other programs. Operating system helpers
  * are always started by their full path inside the system directory, with that directory as
- * the working directory, so a file of the same name anywhere else is never picked.
+ * the working directory, so a file of the same name anywhere else is never picked. Which
+ * helpers exist and where they live is answered by the layer of the operating system.
  */
 
-export type SystemProgram = 'reg.exe' | 'powershell.exe' | 'xdg-settings';
+export type { SystemProgram };
 
-const WINDOWS_PROGRAMS: Record<string, string[]> = {
-  'reg.exe': ['reg.exe'],
-  'powershell.exe': ['WindowsPowerShell', 'v1.0', 'powershell.exe'],
-};
-
-const POSIX_PROGRAMS: Record<string, string> = {
-  'xdg-settings': '/usr/bin/xdg-settings',
-};
-
-/** A drive-rooted path without relative segments, e.g. `C:\Windows`. */
-function plainWindowsRoot(value: string | undefined): string | null {
-  if (!value || !/^[A-Za-z]:\\[^<>:"|?*\r\n/]*$/.test(value)) return null;
-  const trimmed = value.replace(/\\+$/, '');
-  return nodePath.win32.normalize(trimmed) === trimmed ? trimmed : null;
-}
-
-/** `%SystemRoot%\System32`, taken from the environment only when it is a plain absolute path. */
-export function systemDirectory(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  if (platform !== 'win32') return '/usr/bin';
-  const root = plainWindowsRoot(env['SystemRoot']) ?? plainWindowsRoot(env['windir']) ?? 'C:\\Windows';
-  return nodePath.win32.join(root, 'System32');
+/** Directory the system helpers are started from, e.g. `%SystemRoot%\System32`. */
+export function systemDirectory(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = hostPlatform): string {
+  return osFor(platform).paths.systemDirectory(env);
 }
 
 /** Full path of an operating system helper. Unknown names are refused. */
-export function systemProgramPath(program: SystemProgram, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  if (platform === 'win32') {
-    const parts = WINDOWS_PROGRAMS[program];
-    if (!parts) throw new Error(`Not a system program on this platform: ${program}`);
-    return nodePath.win32.join(systemDirectory(env, platform), ...parts);
-  }
-  const path = POSIX_PROGRAMS[program];
-  if (!path) throw new Error(`Not a system program on this platform: ${program}`);
-  return path;
+export function systemProgramPath(program: SystemProgram, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = hostPlatform): string {
+  return osFor(platform).paths.systemProgramPath(program, env);
 }
 
 /** Runs a system helper to completion and resolves with what it printed. */

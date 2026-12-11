@@ -66,6 +66,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
+      - run: pnpm -r test
       - run: pnpm --filter @bonnie/e2e e2e
       - run: pnpm --filter @bonnie/desktop exec electron-builder --win --publish never
         env:

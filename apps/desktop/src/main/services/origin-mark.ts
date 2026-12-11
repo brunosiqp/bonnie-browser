@@ -1,12 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { existingMarkIsStricter, zoneIdentifierText, type OriginMark } from '../../shared/origin-mark';
+import type { OriginMark } from '../../shared/origin-mark';
+import { hostPlatform, osFor } from '../os';
+import type { MarkFileSystem, MarkResult } from '../os/downloads/types';
 
-/** File system calls the mark needs; replaced in tests. */
-export interface MarkFileSystem {
-  exists(path: string): boolean;
-  read(path: string): string;
-  write(path: string, text: string): void;
-}
+export { markStreamPath } from '../os/downloads/win32';
+export type { MarkFileSystem, MarkResult };
 
 const realFileSystem: MarkFileSystem = {
   exists: (path) => existsSync(path),
@@ -14,30 +12,11 @@ const realFileSystem: MarkFileSystem = {
   write: (path, text) => writeFileSync(path, text, 'utf8'),
 };
 
-export type MarkResult = 'written' | 'kept-stricter' | 'not-applicable';
-
-/** Path of the stream that holds the mark of a file. */
-export function markStreamPath(file: string): string {
-  return `${file}:Zone.Identifier`;
-}
-
 /**
- * Marks a downloaded file as coming from the internet. On Windows this writes the
- * `Zone.Identifier` stream of the file; a mark that is already more restrictive is left as it
- * is. Other systems have no such stream and nothing is done. Throws when the mark cannot be
- * written; the file itself is never touched.
+ * Marks a downloaded file as coming from the internet, the way the operating system does it.
+ * Systems without such a mark answer `not-applicable` and nothing is done. Throws when the
+ * mark cannot be written; the file itself is never touched.
  */
-export function writeOriginMark(file: string, mark: OriginMark, platform: NodeJS.Platform = process.platform, fs: MarkFileSystem = realFileSystem): MarkResult {
-  if (platform !== 'win32') return 'not-applicable';
-  if (!fs.exists(file)) throw new Error('the downloaded file is not there');
-  const stream = markStreamPath(file);
-  let existing: string | null = null;
-  try {
-    existing = fs.read(stream);
-  } catch {
-    // No stream yet.
-  }
-  if (existingMarkIsStricter(existing)) return 'kept-stricter';
-  fs.write(stream, zoneIdentifierText(mark));
-  return 'written';
+export function writeOriginMark(file: string, mark: OriginMark, platform: NodeJS.Platform = hostPlatform, fs: MarkFileSystem = realFileSystem): MarkResult {
+  return osFor(platform).downloads.writeOriginMark(file, mark, fs);
 }

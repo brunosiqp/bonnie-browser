@@ -1,5 +1,6 @@
 import { app, net } from 'electron';
 import electronUpdater from 'electron-updater';
+import { t, translate, type Locale, type MessageKey, type MessageParams } from '../../shared/i18n';
 import { isNewerVersion, releasePageUrl, updateFeedOverride, versionFromFeed } from '../../shared/update';
 
 export interface UpdateStatus {
@@ -36,7 +37,7 @@ export class Updater {
   ) {
     const { autoUpdater } = electronUpdater;
     if (!app.isPackaged) {
-      this.status = { state: 'unsupported', message: 'Updates are delivered through the installed version.' };
+      this.status = { state: 'unsupported', message: t('updates.unsupported') };
       return;
     }
     const override = updateFeedOverride(process.env['BONNIE_UPDATE_URL'], testProfile);
@@ -54,7 +55,7 @@ export class Updater {
     autoUpdater.on('update-available', (info) => this.set({ state: 'available', version: info.version }));
     autoUpdater.on('update-not-available', () => this.set({ state: 'up-to-date' }));
     autoUpdater.on('download-progress', (progress) => this.set({ ...this.status, state: 'downloading', message: `${Math.round(progress.percent)}%` }));
-    autoUpdater.on('update-downloaded', (info) => this.set({ state: 'ready', version: info.version, message: 'Restart Bonnie to finish updating.' }));
+    autoUpdater.on('update-downloaded', (info) => this.set({ state: 'ready', version: info.version, message: t('updates.restartToFinish') }));
     autoUpdater.on('error', (error) => this.set({ state: 'error', message: error.message.split('\n')[0] }));
   }
 
@@ -68,18 +69,26 @@ export class Updater {
   }
 
   current(): UpdateStatus {
+    // The two fixed texts are read again, so they follow a change of the interface language.
+    if (this.status.state === 'unsupported') return { ...this.status, message: t('updates.unsupported') };
+    if (this.status.state === 'ready') return { ...this.status, message: t('updates.restartToFinish') };
     return this.status;
   }
 
-  async check(): Promise<string> {
-    if (!app.isPackaged) return this.status.message ?? 'Updates are not available in this build.';
-    if (this.portable) return this.checkPortable();
+  /**
+   * Looks for a new version and says what was found, in the language of the interface. The
+   * check made at start asks for en-US, because its answer goes to the log.
+   */
+  async check(locale?: Locale): Promise<string> {
+    const say = (key: MessageKey, params?: MessageParams): string => (locale ? translate(locale, key, params) : t(key, params));
+    if (!app.isPackaged) return say(this.status.state === 'unsupported' ? 'updates.unsupported' : 'updates.unavailable');
+    if (this.portable) return this.checkPortable(say);
     try {
       const result = await electronUpdater.autoUpdater.checkForUpdates();
-      if (!result?.updateInfo || result.updateInfo.version === app.getVersion()) return 'Bonnie is up to date.';
-      return `Version ${result.updateInfo.version} is being downloaded and will be installed when you quit.`;
+      if (!result?.updateInfo || result.updateInfo.version === app.getVersion()) return say('updates.upToDate');
+      return say('updates.downloading', { version: result.updateInfo.version });
     } catch (error) {
-      return `Could not check for updates: ${String((error as Error).message).split('\n')[0]}`;
+      return say('updates.checkFailed', { reason: String((error as Error).message).split('\n')[0] ?? '' });
     }
   }
 
@@ -97,27 +106,27 @@ export class Updater {
     return typeof release.tag_name === 'string' ? release.tag_name.replace(/^v/, '') : null;
   }
 
-  private async checkPortable(): Promise<string> {
+  private async checkPortable(say: (key: MessageKey, params?: MessageParams) => string): Promise<string> {
     this.set({ state: 'checking' });
     try {
       const latest = await this.latestVersion();
       if (!latest || !isNewerVersion(latest, app.getVersion())) {
         this.set({ state: 'up-to-date' });
-        return 'Bonnie is up to date.';
+        return say('updates.upToDate');
       }
       const downloadUrl = releasePageUrl(latest);
-      const message = `Version ${latest} is available. The portable build does not update itself: download the new file.`;
+      const message = t('updates.portableAvailable', { version: latest });
       this.log(`update: Found version ${latest} (portable build, download from ${downloadUrl})`);
       this.set({ state: 'available', version: latest, message, downloadUrl });
       if (this.announced !== latest) {
         this.announced = latest;
         this.announce(latest, downloadUrl);
       }
-      return message;
+      return say('updates.portableAvailable', { version: latest });
     } catch (error) {
       const message = String((error as Error).message).split('\n')[0];
       this.set({ state: 'error', message });
-      return `Could not check for updates: ${message}`;
+      return say('updates.checkFailed', { reason: message ?? '' });
     }
   }
 

@@ -1,5 +1,6 @@
 import { agentUrlAllowed, webUrlOrNull } from '../../shared/urls';
 import { posix, win32 } from 'node:path';
+import { hostPlatform } from '../os';
 import { canonicalPath, isPathBelow, isPathInside } from './paths';
 
 /**
@@ -173,7 +174,7 @@ export function forwardedTabParams(method: string, params: Record<string, unknow
 export function sessionDownloadDirAllowed(
   directory: unknown,
   session: { workDir: string; sessionId: string },
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = hostPlatform,
   canonical: (path: string) => string = canonicalPath,
 ): boolean {
   if (typeof directory !== 'string' || !directory || directory.includes('\u0000')) return false;

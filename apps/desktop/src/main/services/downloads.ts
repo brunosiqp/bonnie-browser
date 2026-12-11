@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { extname, join, parse } from 'node:path';
 import { isExecutableFileName } from '../../shared/download-types';
+import { t } from '../../shared/i18n';
 import type { OriginMark } from '../../shared/origin-mark';
 import type { DownloadEntry } from '../../shared/page-api';
+import { hostOs } from '../os';
 import { writeOriginMark } from './origin-mark';
 
 const STATE_TO_PAGE: Record<string, DownloadEntry['state']> = {
@@ -145,7 +147,7 @@ export class DownloadManager {
     } catch (error) {
       // The log names neither the file nor the site of a download that is not in the history.
       this.log(`download ${recorded ? id : '(not recorded)'}: the internet origin mark could not be written: ${error instanceof Error ? error.message : String(error)}`);
-      const warning = 'This file could not be marked as downloaded from the internet. Windows will not warn before opening it.';
+      const warning = t('downloads.warning.unmarked');
       if (recorded) this.warnings.set(id, warning);
       return warning;
     }
@@ -177,16 +179,16 @@ export class DownloadManager {
     const record = this.store.downloads.get(id);
     if (!record || !existsSync(record.path)) return 'missing';
     if (isExecutableFileName(record.path)) {
-      shell.showItemInFolder(record.path);
+      hostOs.downloads.showInFolder(record.path, shell);
       return 'shown';
     }
-    await shell.openPath(record.path);
+    await hostOs.downloads.open(record.path, shell);
     return 'opened';
   }
 
   show(id: string): void {
     const record = this.store.downloads.get(id);
-    if (record) shell.showItemInFolder(record.path);
+    if (record) hostOs.downloads.showInFolder(record.path, shell);
   }
 
   remove(id: string): void {

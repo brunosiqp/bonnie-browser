@@ -1,5 +1,6 @@
 import type { BrowserStore } from '@bonnie/browser-core';
 import { BaseWindow, dialog, ipcMain, type WebFrameMain } from 'electron';
+import { t } from '../../shared/i18n';
 
 function frameOrigin(frame: WebFrameMain | null): string | null {
   if (!frame || frame.parent !== null) return null;
@@ -51,11 +52,11 @@ export function registerAutofill(
         const parent = BaseWindow.getFocusedWindow() ?? BaseWindow.getAllWindows()[0];
         const box = {
           type: 'question' as const,
-          buttons: [existing ? 'Update Password' : 'Save Password', 'Not Now', 'Never for This Site'],
+          buttons: [t(existing ? 'passwords.prompt.update' : 'passwords.prompt.save'), t('passwords.prompt.notNow'), t('passwords.prompt.never')],
           defaultId: 0,
           cancelId: 1,
-          message: existing ? `Update the saved password for “${host}”?` : `Save this password for “${host}”?`,
-          detail: username ? `Account: ${username}` : 'The password will be encrypted on this device.',
+          message: t(existing ? 'passwords.prompt.updateQuestion' : 'passwords.prompt.saveQuestion', { host }),
+          detail: username ? t('passwords.prompt.account', { username }) : t('passwords.prompt.encrypted'),
         };
         const { response } = await (parent ? dialog.showMessageBox(parent, box) : dialog.showMessageBox(box));
         if (response === 0) {

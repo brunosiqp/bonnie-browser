@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { CrxError, MAX_CRX_BYTES } from './crx3';
+import { t } from '../../shared/i18n';
 import { extensionIdFromManifestKey, installErrorMessage, unpackVerifiedPackage, type UnpackedPackage } from './extension-package';
 import { VerifiedExtensions, matchesVerifiedRecord } from './extension-records';
 
@@ -27,9 +28,9 @@ export function parseExtensionId(input: string): string | null {
 
 /** Reads a response body into memory and gives up as soon as it grows past `maxBytes`. */
 async function readCapped(response: Response, maxBytes: number): Promise<Buffer> {
-  const tooLarge = (): Error => new Error('The extension package is too large. The extension was not installed.');
+  const tooLarge = (): Error => new Error(t('extensions.error.tooLarge'));
   if (Number(response.headers.get('content-length') ?? 0) > maxBytes) throw tooLarge();
-  if (!response.body) throw new Error('The store returned an empty response for this extension.');
+  if (!response.body) throw new Error(t('extensions.error.emptyResponse'));
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -124,10 +125,10 @@ export class ExtensionManager {
 
   async installFromStore(input: string, chromiumVersion: string): Promise<string> {
     const id = parseExtensionId(input);
-    if (!id) throw new Error('Enter a Chrome Web Store address or a 32-letter extension ID.');
+    if (!id) throw new Error(t('extensions.error.input'));
     const url = `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=${encodeURIComponent(chromiumVersion)}&acceptformat=crx3&x=${encodeURIComponent(`id=${id}&uc`)}`;
     const response = await net.fetch(url);
-    if (!response.ok) throw new Error(`The store returned ${response.status} for this extension.`);
+    if (!response.ok) throw new Error(t('extensions.error.storeStatus', { status: String(response.status) }));
     const crx = await readCapped(response, MAX_CRX_BYTES);
 
     // The package is verified in memory and the verified bytes are what gets unpacked:
@@ -168,7 +169,7 @@ export class ExtensionManager {
       this.session.extensions.removeExtension(extension.id);
       rmSync(target, { recursive: true, force: true });
       this.log(`extension ${id}: loaded as ${extension.id}, which is not the verified ID`);
-      throw new Error('The package does not belong to the requested extension. The extension was not installed.');
+      throw new Error(t('extensions.error.idMismatch'));
     }
     // Written only here, after the signatures were checked and the browser loaded the copy under the verified ID.
     this.verified.set(id, { version: unpacked.version, sha256: createHash('sha256').update(crx).digest('hex'), installedAt: new Date().toISOString() });
@@ -176,7 +177,7 @@ export class ExtensionManager {
   }
 
   async loadUnpacked(path: string): Promise<string> {
-    if (!existsSync(join(path, 'manifest.json'))) throw new Error('The folder does not contain a manifest.json file.');
+    if (!existsSync(join(path, 'manifest.json'))) throw new Error(t('extensions.error.noManifest'));
     const extension = await this.session.extensions.loadExtension(path, { allowFileAccess: false });
     const marker = join(this.dir, extension.id);
     mkdirSync(marker, { recursive: true });
