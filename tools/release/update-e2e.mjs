@@ -210,7 +210,7 @@ if (oldVersion === newVersion) fail('the previous version and the new version ar
   await sleep(3000);
   if (!log) fail(`a download with a wrong checksum was not refused\n${readLogs(userData).slice(-4000)}`);
   if (downloaded) fail('a download with a wrong checksum was accepted');
-  if (findInstallation()?.version !== oldVersion) fail('the installation changed after a refused download');
+  if ((findInstallation() ?? findInstallationOnDisk())?.version !== oldVersion) fail('the installation changed after a refused download');
   step('a download with a wrong checksum is refused and nothing is installed');
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
@@ -237,7 +237,7 @@ step('the app quit; waiting for the installer');
 let updated = null;
 for (let attempt = 0; attempt < 300; attempt += 1) {
   await sleep(1000);
-  updated = findInstallation();
+  updated = findInstallation() ?? findInstallationOnDisk();
   if (updated?.version === newVersion && existsSync(updated.exe)) break;
 }
 feed.close();
