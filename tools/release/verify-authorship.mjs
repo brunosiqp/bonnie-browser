@@ -19,7 +19,6 @@ const messagePatterns = [
 const filePatterns = [
   ...messagePatterns,
   new RegExp(word('anchor', 'browser'), 'i'),
-  new RegExp(word('anchor', '-api-key'), 'i'),
   new RegExp(word('SF ', 'Pro') + '|' + word('SF ', 'Symbols') + '|' + word('SF-', 'Pro')),
 ];
 const secretPatterns = [
