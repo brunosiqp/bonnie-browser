@@ -36,7 +36,8 @@ python webhook_receiver.py --self-test
 
 ## MCP
 
-`mcp/mcp-config.json` registers the three servers with an MCP client that reads the common `mcpServers` layout.
+`mcp/mcp-config.json` registers the MCP servers with a client that reads the common `mcpServers` layout. There are
+four servers: `browser`, `platform`, `docs` and `site-actions`.
 Replace the API key placeholder, and point `--docs` at the documentation directory you want searched.
 
 Stored tasks and webhooks depend on platform routes that may not be available in every build; the examples say so

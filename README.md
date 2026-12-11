@@ -56,9 +56,10 @@ The pictures are made by a script on a throwaway profile with made-up data. See 
 - Site permission prompts for camera, microphone, location, notifications and similar requests, with remembered decisions.
 - Reader view, picture in picture, a share menu, print, save as PDF and page zoom.
 - Inactive tabs are suspended after 30 minutes to free memory. This can be turned off.
-- Chrome extensions, with partial API support. See [Limitations](docs/limitations.md).
+- Chrome extensions, with partial API support. Packages from the store are installed only after their signature has been verified. See [Limitations](docs/limitations.md).
 - Import of bookmarks and history from Chrome and Edge profiles, bookmarks from an HTML file and passwords from a CSV file.
-- Update checks against GitHub Releases for the installed version.
+- Updates from GitHub Releases: the installed version updates itself, and the portable build announces a new version and leads to the download page.
+- Popup windows that always show where their content comes from, and downloads that carry the Windows internet origin mark so that SmartScreen and Office Protected View apply.
 
 ### Look and feel
 
@@ -71,9 +72,9 @@ The pictures are made by a script on a throwaway profile with made-up data. See 
 
 ### Agent platform
 
-- REST API under `/v1`, bound to the loopback interface and protected by an API key, `Host` and `Origin` checks and rate limits.
+- REST API under `/v1`, bound to the loopback interface and protected by an API key sent in a header, scopes on every route, `Host` and `Origin` checks and rate limits.
 - Sessions with two drivers: `chromium-proc` starts an isolated Chromium-family process for each session, and `electron-tab` shows the session as a visible tab in a Bonnie window.
-- A CDP gateway, so Playwright, Puppeteer and other DevTools Protocol clients connect with one URL.
+- A CDP gateway, so Playwright, Puppeteer and other DevTools Protocol clients connect with one URL. Session browsers are driven over a pipe and open no debugging port.
 - A live view page that can be embedded, read-only or interactive, opened with scoped session tokens.
 - Recordings: video frames, the console log and a basic HAR for each session.
 - Saved session profiles, and identities whose credentials stay in an encrypted vault. Agents and tasks type secrets through `<secret>NAME</secret>` placeholders and never see the values.
@@ -81,22 +82,22 @@ The pictures are made by a script on a throwaway profile with made-up data. See 
 - Webhooks signed with the `Bonnie-Signature` header and retried on failure.
 - Agent access pairing: an agent asks for a key of its own, and a person approves the request by typing the short code the agent displays.
 - Human verification challenges (CAPTCHAs) are detected and handed to a person. They are never solved automatically.
-- Three MCP servers (`browser`, `platform`, `docs`), a TypeScript SDK, a Python SDK and the `bonnie` command line client.
+- Four MCP servers (`browser`, `platform`, `docs`, `site-actions`), a TypeScript SDK, a Python SDK and the `bonnie` command line client.
 - Server mode: the same platform in a single container, without the desktop app.
 
-API route coverage, measured by the contract tool: 140 of 140 reference routes are registered. 137 are implemented and 3 answer `501`. The list is in [docs/api/compatibility.md](docs/api/compatibility.md).
+Compatibility with the reference API is measured on three levels by the contract tools. Of 140 reference routes, 140 are registered, 137 are implemented (3 answer `501`, with the reason given) and 73 are validated by schema with the reference client libraries run against a local platform. What the levels mean is in [docs/api.md](docs/api.md#the-three-levels-of-the-matrix), and the list is in [docs/api/compatibility.md](docs/api/compatibility.md).
 
 ## Install
 
-Bonnie 1.0.0 is built for Windows 11 x64.
+Bonnie 1.0.1 is built for Windows 11 x64.
 
 1. Open the [releases page](https://github.com/brunosiqp/bonnie-browser/releases) and download one of:
-   - `Bonnie-Setup-1.0.0-x64.exe`: the installer. It installs for the current user, needs no administrator rights and checks for updates.
-   - `Bonnie-Portable-1.0.0-x64.exe`: a portable build that runs without installing. It does not update itself.
+   - `Bonnie-Setup-1.0.1-x64.exe`: the installer. It installs for the current user, needs no administrator rights and updates itself.
+   - `Bonnie-Portable-1.0.1-x64.exe`: a portable build that runs without installing. It does not update itself: it announces a new version and leads to the download page.
 2. Check the download against `SHA256SUMS.txt` from the same release:
 
    ```powershell
-   Get-FileHash .\Bonnie-Setup-1.0.0-x64.exe -Algorithm SHA256
+   Get-FileHash .\Bonnie-Setup-1.0.1-x64.exe -Algorithm SHA256
    ```
 
    The hash must be equal to the line for that file in `SHA256SUMS.txt`.
@@ -104,7 +105,7 @@ Bonnie 1.0.0 is built for Windows 11 x64.
 
 **The installer is not code-signed.** Windows SmartScreen will show a warning such as "Windows protected your PC". If the hash matches, choose "More info" and then "Run anyway". A signed installer is on the [roadmap](docs/roadmap.md).
 
-Cold start takes about 0.7 s on the development machine. A smoke test loaded 12 of 12 public sites.
+Bonnie starts in about 0.56 s on the test machine, which is slower than Microsoft Edge and Google Chrome there, and it uses more memory than both with 30 tabs open. The numbers and the method are in [docs/performance.md](docs/performance.md).
 
 ### Set Bonnie as the default browser
 
@@ -190,7 +191,7 @@ The installed app ships the command line client. Point an MCP client at it:
 }
 ```
 
-The Connect tab of the dashboard prints this block with the real path of your installation. The other two servers start with `["mcp", "platform"]` and `["mcp", "docs"]`. See [docs/mcp.md](docs/mcp.md).
+The Connect tab of the dashboard prints this block with the real path of your installation. The other three servers start with `["mcp", "platform"]`, `["mcp", "docs"]` and `["mcp", "site-actions"]`. See [docs/mcp.md](docs/mcp.md).
 
 ### Server mode
 
@@ -283,17 +284,20 @@ node tools/release/build-release.mjs
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Install, default browser, import, profiles, keyboard shortcuts |
 | [docs/agent-platform.md](docs/agent-platform.md) | Sessions, drivers, gateway, live view, recordings, identities, tasks, webhooks |
-| [docs/api.md](docs/api.md) | Authentication, errors, rate limits |
+| [docs/api.md](docs/api.md) | Authentication, scopes, errors, rate limits, the three compatibility levels |
 | [docs/api/openapi.json](docs/api/openapi.json) | OpenAPI description of every route |
-| [docs/api/compatibility.md](docs/api/compatibility.md) | Route coverage matrix |
+| [docs/api/compatibility.md](docs/api/compatibility.md) | Compatibility matrix: registered, implemented and validated by schema |
 | [docs/sdk.md](docs/sdk.md) | TypeScript and Python SDKs |
-| [docs/mcp.md](docs/mcp.md) | The three MCP servers and their tools |
+| [docs/mcp.md](docs/mcp.md) | The four MCP servers and their tools |
 | [docs/cli.md](docs/cli.md) | The `bonnie` command |
 | [deploy/README.md](deploy/README.md) | Server mode with Docker Compose |
 | [docs/architecture.md](docs/architecture.md) | How the parts fit together |
+| [docs/security.md](docs/security.md) | Electron security checklist, protections of the local API, known limits |
+| [docs/performance.md](docs/performance.md) | Start time, memory and idle CPU next to Edge and Chrome |
+| [docs/ops/chromium-patches.md](docs/ops/chromium-patches.md) | Runbook for Chromium and Electron security patches |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 | [docs/limitations.md](docs/limitations.md) | Known limitations of version 1 |
-| [docs/roadmap.md](docs/roadmap.md) | Ideas for later versions |
+| [docs/roadmap.md](docs/roadmap.md) | The plan for later versions |
 | [examples/](examples/README.md) | TypeScript, Python and MCP examples |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
 
@@ -303,7 +307,7 @@ Version 1 has known gaps. The main ones: the installer is not code-signed; DRM-p
 
 ## Security
 
-The API key gives control of agent sessions, so treat it like a password. The threat model and the way to report a vulnerability privately are in [SECURITY.md](SECURITY.md). No independent security audit has been carried out.
+The API key gives control of agent sessions, so treat it like a password. It is accepted in request headers only, and keys with narrower scopes come from agent access pairing. [docs/security.md](docs/security.md) describes the hardening: the Electron security checklist item by item, the protections of the local API and the known limits. The threat model and the way to report a vulnerability privately are in [SECURITY.md](SECURITY.md). No independent security audit has been carried out.
 
 ## License
 

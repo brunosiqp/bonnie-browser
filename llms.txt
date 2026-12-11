@@ -1,10 +1,12 @@
 # Bonnie Browser
 
-> Bonnie Browser is an Apache-2.0 desktop browser for Windows (Electron and TypeScript) with an embedded agent platform: a local HTTP API on 127.0.0.1:4780, a DevTools Protocol gateway, a live view, recordings, identities, tasks and webhooks. Clients are a TypeScript SDK, a Python SDK, the `bonnie` command line client and three MCP servers. The same platform runs without the desktop app in a single container.
+> Bonnie Browser is an Apache-2.0 desktop browser for Windows (Electron and TypeScript) with an embedded agent platform: a local HTTP API on 127.0.0.1:4780, a DevTools Protocol gateway, a live view, recordings, identities, tasks and webhooks. Clients are a TypeScript SDK, a Python SDK, the `bonnie` command line client and four MCP servers. The same platform runs without the desktop app in a single container.
 
 Key facts:
 
-- Every API request needs the header `bonnie-api-key: <key>` or `Authorization: Bearer <key>`. The desktop app shows the key at `bonnie://dashboard`, tab Connect.
+- Every API request needs the header `bonnie-api-key: <key>` or `Authorization: Bearer <key>` (`anchor-api-key` is an alias). The key is accepted in headers only, never in a URL. The desktop app shows the key at `bonnie://dashboard`, tab Connect.
+- Every route declares scopes. Access to a running session has three levels: `sessions:view`, `sessions:interact` and `sessions:cdp`. A DevTools Protocol connection needs `sessions:cdp` or the `cdp_url` of the session, and it is full control of that session.
+- Connect DevTools Protocol clients with the `cdp_url` of the session. Upload files with `POST /v1/sessions/{id}/uploads` and use the session-relative `file_path`. Fetch downloads with `GET /v1/sessions/{id}/downloads`.
 - `POST /v1/sessions` creates a session and returns `id`, `cdp_url` and `live_view_url`. `DELETE /v1/sessions/{id}` ends it.
 - Two session drivers: `chromium-proc` (isolated browser process, default) and `electron-tab` (visible tab in the Bonnie window).
 - Errors have the shape `{"error": {"code": <status>, "message": "..."}}`. A `429` with `Retry-After` is a rate limit; a `429` without it is a concurrency limit.
@@ -19,15 +21,17 @@ Key facts:
 - [Agent platform](docs/agent-platform.md): Sessions, drivers, CDP gateway, live view, recordings, identities, secrets, tasks, model providers, webhooks and agent access pairing
 - [API](docs/api.md): Address, authentication, scopes, errors and rate limits
 - [SDKs](docs/sdk.md): TypeScript and Python clients
-- [MCP servers](docs/mcp.md): The `browser`, `platform` and `docs` servers and their tools
+- [MCP servers](docs/mcp.md): The `browser`, `platform`, `docs` and `site-actions` servers and their tools
 - [Command line](docs/cli.md): The `bonnie` command and `bonnie serve`
 - [Server mode](deploy/README.md): Docker Compose deployment
 - [Limitations](docs/limitations.md): What version 1 does not do
+- [Security](docs/security.md): Electron security checklist, protections of the local API and known limits
+- [Performance](docs/performance.md): Start time, memory and idle CPU next to Edge and Chrome
 
 ## API
 
 - [OpenAPI description](docs/api/openapi.json): Every route with request and response schemas
-- [Compatibility matrix](docs/api/compatibility.md): Route coverage, including the three routes that answer 501
+- [Compatibility matrix](docs/api/compatibility.md): Three levels for every reference route (registered, implemented, validated by schema), including the three routes that answer 501
 
 ## Optional
 
@@ -37,7 +41,8 @@ Key facts:
 - [ADR 0003](docs/adr/0003-api-authentication-and-compatibility.md): API authentication and wire compatibility
 - [ADR 0004](docs/adr/0004-drm-and-passkeys.md): DRM playback and passkeys
 - [ADR 0005](docs/adr/0005-server-mode-storage.md): Storage and services in server mode
-- [Roadmap](docs/roadmap.md): Ideas for later versions
+- [Roadmap](docs/roadmap.md): The plan for later versions
+- [Chromium patch runbook](docs/ops/chromium-patches.md): How Electron security releases reach a Bonnie release
 - [Security policy](SECURITY.md): Threat model and how to report a vulnerability
 - [Contributing](CONTRIBUTING.md): Build, tests, code style and pull requests
 - [Changelog](CHANGELOG.md): Release notes

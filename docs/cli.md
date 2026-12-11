@@ -48,10 +48,12 @@ bonnie tasks status <run-id>
 bonnie tasks delete <id>
 
 bonnie serve [--port <n>] [--host <address>] [--data-dir <path>] [--show-key]
-bonnie mcp <browser|platform|docs> [options]
+bonnie mcp <browser|platform|docs|site-actions> [options]
 ```
 
 Global options: `--json`, `--api-url <url>`, `--api-key <key>`, `-h` or `--help`, `-v` or `--version`.
+
+The client sends the API key to the platform in a request header. A key given with `--api-key` is visible to other programs of the same user in the process list; prefer the environment variable.
 
 ### Examples
 
@@ -80,6 +82,21 @@ Run a stored task with inputs and wait for the result:
 ```sh
 bonnie tasks run <id> --input name=value
 ```
+
+Start an MCP server on standard input and output. There are four: `browser`, `platform`, `docs` and `site-actions`. See [mcp.md](mcp.md).
+
+```sh
+bonnie mcp site-actions
+```
+
+## Scopes
+
+The commands work with any key that holds the scopes of the routes they call. A key without one gets exit code `1` and a message that names the missing scope. Two cases are easy to miss:
+
+- `sessions create --profile <name>` also needs `profiles:read`, and `profiles:write` with `--persist`.
+- `tasks run --session <id>` also needs `sessions:interact`, and `sessions:cdp` when the task has `code` steps.
+
+The primary key of the platform holds every scope. See [api.md](api.md#scopes).
 
 ## Output and exit codes
 

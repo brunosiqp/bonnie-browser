@@ -4,19 +4,25 @@ This page covers installing Bonnie Browser on Windows, making it the default bro
 
 ## Install
 
-Bonnie 1.0.0 is built for Windows 11 x64. The [releases page](https://github.com/brunosiqp/bonnie-browser/releases) has two files:
+Bonnie 1.0.1 is built for Windows 11 x64. The [releases page](https://github.com/brunosiqp/bonnie-browser/releases) has two files:
 
 | File | What it is |
 |---|---|
-| `Bonnie-Setup-1.0.0-x64.exe` | Installer. One click, installs for the current user, needs no administrator rights. Checks GitHub Releases for updates. Uninstalling keeps your browsing data. |
-| `Bonnie-Portable-1.0.0-x64.exe` | Portable build. Runs without installing. It does not check for updates; download a new file to update. |
+| `Bonnie-Setup-1.0.1-x64.exe` | Installer. One click, installs for the current user, needs no administrator rights. Updates itself from GitHub Releases: a new version is downloaded, verified and installed when Bonnie quits. Uninstalling keeps your browsing data. |
+| `Bonnie-Portable-1.0.1-x64.exe` | Portable build. Runs without installing. It does not update itself: it announces a new version and opens the download page, where you download the new file. |
+
+### Updating from 1.0.0
+
+- **Installed version:** nothing to do. Bonnie finds 1.0.1, downloads it and installs it when you quit.
+- **Portable build:** download `Bonnie-Portable-1.0.1-x64.exe` and use it in place of the old file.
+- **Extensions from the store** are installed again by 1.0.1, because it verifies their signature. This needs a connection, and an extension stays off until its verified copy has arrived.
 
 ### Verify the download
 
 Each release carries a `SHA256SUMS.txt` file. Compute the hash of what you downloaded and compare it with the line for that file:
 
 ```powershell
-Get-FileHash .\Bonnie-Setup-1.0.0-x64.exe -Algorithm SHA256
+Get-FileHash .\Bonnie-Setup-1.0.1-x64.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 

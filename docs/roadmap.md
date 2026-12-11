@@ -1,42 +1,50 @@
 # Roadmap
 
-These are ideas for version 1.1 and later. None of them has a date, and none is a promise. The order inside each group is not a priority order. What version 1 lacks today is listed in [limitations.md](limitations.md).
+This is the plan after 1.0.1. The versions say in which order the work is intended to happen. None of them has a date, and none is a promise. The order inside a version is not a priority order. What Bonnie lacks today is listed in [limitations.md](limitations.md).
 
 To propose something, open a feature request on [GitHub](https://github.com/brunosiqp/bonnie-browser/issues).
 
-## Distribution
+## Version 1.1: a browser for every day
 
-- **Code signing.** Sign the Windows installer and the application so that SmartScreen stops warning, and verify the full update path, including the install step, on signed builds.
-- **macOS and Linux builds.** Produce and test packages for both systems. The build configuration already names the targets; the work is in testing the window, the default-browser registration and the vault key protection on each system.
+- **User profiles and Guest.** Profiles that are chosen and managed from the interface, and a Guest mode that keeps nothing.
+- **Restored session.** Bring back the windows and tabs of the last session after a restart or a crash.
+- **Passwords.** A more complete password manager. The passkey verification table of [ADR 0004](adr/0004-drm-and-passkeys.md) still has to be run on real hardware.
+- **Defaults for daily use.** Review the settings a new installation starts with, so that Bonnie is comfortable without a visit to Settings.
+- **Interface in pt-BR and en-US.** A translated interface in Brazilian Portuguese next to English.
+- **A "more projects by the same developer" page** among the internal pages.
 
-## Browser
+## Version 1.2: themes and built-in extensions
 
-- **Passkeys.** Run the verification table of [ADR 0004](adr/0004-drm-and-passkeys.md) on real hardware, fix what does not work with Windows Hello, and then consider storing passkeys in the Bonnie vault.
-- **Sync.** Keep bookmarks, history, passwords and open tabs in step between devices, with encryption on the device before anything leaves it.
-- **DRM playback.** Evaluate the route described in [ADR 0004](adr/0004-drm-and-passkeys.md). It depends on licence and signing questions that have to be answered first.
-- **Extensions.** Wider API coverage, signature verification of downloaded packages and updates for installed extensions.
-- **An address bar for popup windows.**
-- **A translated interface**, starting with Brazilian Portuguese.
+- **Themes.** More than light and dark with an accent colour.
+- **Built-in Bonnie extensions**, each one optional:
+  - an ad blocker;
+  - refusal of cookie banners;
+  - dark mode for sites that have none;
+  - a CAPTCHA assistant that notices a challenge and pauses for a person. It never solves challenges.
+- **DRM evaluation.** Evaluate the route described in [ADR 0004](adr/0004-drm-and-passkeys.md). It depends on licence and signing questions that have to be answered first, and the result may be that DRM playback stays out.
 
-## Agent platform
+## Version 1.3: Linux and policies
 
-- **Remote-debugging pipe for headless sessions.** Talk to the session browser over a pipe instead of a local debugging port, so that no port is opened at all.
-- **Platform in a utility process.** Move the platform out of the main process of the desktop app, so that a fault in it cannot affect the browser.
-- **Finer permissions inside a session.** Scopes narrower than `sessions:control`, and an API to issue and revoke scoped keys.
-- **The three routes that answer `501`.**
-- **Masking for recordings and live views.**
+- **Linux packages.** Build and test packages for Linux. The build configuration already names a target; the work is in testing the window, the default-browser registration and the vault key protection.
+- **System policies.** Let an administrator fix settings for a machine.
 
-## Server mode
+## Later
 
-- **PostgreSQL store.** A second implementation of the store for deployments with more than one platform process.
-- **S3-compatible artifact storage** for recordings, downloads, uploads, volumes and profiles.
-- **A shared queue** for more than one worker, and with it horizontal scaling.
-- **An external key provider** for the vault, such as a KMS or a secret manager.
+- **Platform in its own process.** Move the agent platform out of the main process of the desktop app, so that a fault in it cannot affect the browser.
+- **Server mode with PostgreSQL, Redis and S3.** A second store for deployments with more than one platform process, a shared queue for more than one worker, and S3-compatible storage for recordings, downloads, uploads, volumes and profiles. The interfaces for these already exist in the code; see [ADR 0005](adr/0005-server-mode-storage.md).
+- **Experimental macOS build.**
+- **Encrypted sync.** Keep bookmarks, history, passwords and open tabs in step between devices, encrypted on the device before anything leaves it.
+- **Code signing, when available.** Sign the Windows installer and the application so that SmartScreen stops warning.
 
-The interfaces for these already exist in the code (`Store`, the artifact paths, the webhook and task schedulers). See [ADR 0005](adr/0005-server-mode-storage.md).
+## Smaller items without a version
 
-## Clients
+- Wider extension API coverage, updates for installed extensions, and a summary of the permissions an extension asks for before it is installed.
+- An API to issue and revoke scoped keys without pairing.
+- Masking for recordings and live views.
+- The three routes that answer `501`.
+- Published packages for the TypeScript and Python SDKs and the command line client.
+- One environment variable name for the platform address across the SDKs, the command line client and the MCP servers.
 
-- **Published packages** for the TypeScript and Python SDKs and the command line client.
-- **Python tests in CI**, and end-to-end tests for the Python SDK and the examples.
-- **One environment variable name** for the platform address across the SDKs, the command line client and the MCP servers.
+## Done in 1.0.1
+
+These were on this page for 1.0.0: an address strip for popup windows, signature verification of extension packages, a pipe instead of a debugging port for session browsers, scopes narrower than `sessions:control`, a test of the full update path, and Python tests in CI. See the [changelog](../CHANGELOG.md).

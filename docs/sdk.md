@@ -68,6 +68,19 @@ try {
 
 The client groups routes by resource: `sessions`, `profiles`, `tools`, `tasks`, `applications`, `identities`, `webhooks`, `events`, `batchSessions`, `volumes`, `extensions`, `certificates`, `integrations`, `billing`, `agentAccess` and `actions`. `bonnie.http` is the HTTP layer for routes the client does not wrap. `bonnie.health()` and `bonnie.openapi()` call `/health` and `/v1/openapi.json`.
 
+The clients send the API key in the `bonnie-api-key` header. A key with narrower scopes gets `PermissionDeniedError` on routes outside them; see [api.md](api.md#scopes).
+
+Since 1.0.1, `actions` wraps `/v1/site-actions`: `actions.list({ site })` lists the actions of a host, `actions.retrieve(actionId)` returns one, and `actions.run(actionId, { session_id, params })` runs it in a session that is already on the site of the action. The method signatures of 1.0.0, which took a site and a name, are gone.
+
+### Files with Playwright
+
+A DevTools Protocol client works through the gateway, and the session browser runs on the machine of the platform. Two things follow:
+
+- **Uploads.** Upload the file to the session first with `POST /v1/sessions/{id}/uploads`, and pass the `file_path` of the answer to `setInputFiles`. That path is relative to the session, for example `uploads/report.pdf`. A path on your own disk is refused.
+- **Downloads.** `download.path()` and `download.saveAs()` do not apply, because the file is saved in the directory of the session. Fetch the downloads of a session as a ZIP archive with `GET /v1/sessions/{id}/downloads`.
+
+See [agent-platform.md](agent-platform.md#what-the-gateway-restricts).
+
 ### Errors
 
 Every failure is a subclass of `BonnieError`:
@@ -152,7 +165,7 @@ Playwright is needed only for this example (`pip install playwright`). Answers a
 
 ### Resources and errors
 
-The resource names follow Python style: `sessions`, `profiles`, `tools`, `tasks`, `applications`, `identities`, `webhooks`, `events`, `batch_sessions`, `volumes`, `extensions`, `certificates`, `integrations`, `billing`, `agent_access` and `actions`.
+The resource names follow Python style: `sessions`, `profiles`, `tools`, `tasks`, `applications`, `identities`, `webhooks`, `events`, `batch_sessions`, `volumes`, `extensions`, `certificates`, `integrations`, `billing`, `agent_access` and `actions`. The site actions are `actions.list(site=...)`, `actions.retrieve(action_id)` and `actions.run(action_id, session_id, params=...)`.
 
 The error classes are `BonnieError` and its subclasses `BadRequestError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `ConcurrencyLimitError`, `ServerError`, `APIConnectionError` and `APITimeoutError`.
 
@@ -175,7 +188,7 @@ if not verify_webhook_signature(secret, raw, headers.get(WEBHOOK_SIGNATURE_HEADE
 ## Test status
 
 - The TypeScript SDK has unit tests and an end-to-end test against a real platform, which is skipped when no Chromium-family browser is installed. They run in CI with `pnpm -r test`.
-- The Python SDK has unit tests in `sdks/python/tests` that run the client against a local fake server (`python -m unittest discover -s tests` from `sdks/python`). They are not part of CI.
-- The programs in `examples/` have no automated tests. The TypeScript examples are type-checked.
+- The Python SDK has tests in `sdks/python/tests` that run the client against a local fake server and against a running platform. They run in CI on Linux, with Python 3.12. `tools/sdk/with-platform.mjs` starts a platform for the second kind.
+- The Python programs in `examples/` are run by those tests. The TypeScript examples are type-checked and have no automated run.
 
 See [limitations.md](limitations.md).

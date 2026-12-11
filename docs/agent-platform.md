@@ -46,21 +46,59 @@ A driver is the part that starts the browser for a session. Choose one with `bro
 
 | Driver | Where the session runs | Notes |
 |---|---|---|
-| `chromium-proc` (default) | A separate Chromium-family process with its own user data directory and a private debugging port on `127.0.0.1`. | Supports headless sessions, new pages and new browser contexts. Needs Google Chrome, Microsoft Edge or Chromium on the machine, or a path in `BONNIE_CHROMIUM`. |
+| `chromium-proc` (default) | A separate Chromium-family process with its own user data directory. The platform drives it over a pipe, so the browser opens no debugging port. | Supports headless sessions, new pages and new browser contexts. Needs Google Chrome, Microsoft Edge or Chromium on the machine, or a path in `BONNIE_CHROMIUM`. |
 | `electron-tab` | A visible tab in a Bonnie window, in a storage partition created for that session. | Desktop app only. No headless mode and no extra browser contexts. Agent tabs cannot open `bonnie://` pages or local files. |
 
 The dashboard calls the first one "Isolated browser" and the second one "Visible window".
 
 ## CDP gateway
 
-Clients never connect to a browser directly. The gateway checks the credential, routes the connection to one session and counts connections for the idle timeout. It accepts:
-
-- `ws://127.0.0.1:4780/cdp?token=<session token>`
-- `ws://127.0.0.1:4780/cdp?sessionId=<id>&apiKey=<key>`
-- `ws://127.0.0.1:4780/cdp/<id>`, with an optional `/devtools/browser/...` or `/devtools/page/...` suffix
-- `http://127.0.0.1:4780/cdp/<id>/json/version` and `/json/list`, with WebSocket URLs rewritten to point back at the gateway
+Clients never connect to a browser directly, and there is nothing to connect to: no session browser listens on a debugging port. The gateway is the only way in. It checks the credential, routes the connection to one session, applies a method policy to what the client sends and counts connections for the idle timeout.
 
 The simplest path is to pass the `cdp_url` of the session to `connectOverCDP` in Playwright or to `connect` in Puppeteer. See [sdk.md](sdk.md).
+
+```ts
+const browser = await chromium.connectOverCDP(session.cdp_url);
+```
+
+The gateway accepts:
+
+| Form | Credential |
+|---|---|
+| `ws://127.0.0.1:4780/cdp?token=<session token>` | The session token in the URL. This is what `cdp_url` holds. |
+| `ws://127.0.0.1:4780/cdp?sessionId=<id>` | An API key with `sessions:cdp`, in a header. |
+| `ws://127.0.0.1:4780/cdp/<id>`, with an optional `/devtools/browser/...` or `/devtools/page/...` suffix | Either of the two. |
+| `http://127.0.0.1:4780/cdp/<id>/json/version` and `/json/list` | Either of the two. |
+
+An API key is read from a header only (`bonnie-api-key`, `Authorization: Bearer` or `anchor-api-key`). A key in the URL is not accepted. With a client that takes headers:
+
+```ts
+const browser = await chromium.connectOverCDP(`ws://127.0.0.1:4780/cdp?sessionId=${session.id}`, {
+  headers: { 'bonnie-api-key': process.env.BONNIE_API_KEY },
+});
+```
+
+The discovery documents (`/json/version`, `/json/list`) answer with WebSocket URLs that point back at the gateway and carry a session token, never the API key. A caller that presented a session token gets that token back. A caller that presented an API key gets a `cdp` token of that one session that lives for 5 minutes and works from the caller's address only. Open the connection soon after reading the document.
+
+A DevTools Protocol connection is full control of the session it belongs to. It needs a `cdp` session token or the scope `sessions:cdp`; see [api.md](api.md#access-to-a-running-session).
+
+### What the gateway restricts
+
+A session belongs to its client, so almost every protocol method is forwarded unchanged. The session browser, however, runs on the computer of the person who started the platform, with that person's rights. The gateway therefore keeps a connection inside the session: a message may not name a place on that computer outside the directories of the session, and may not load a local file or a page of the browser itself.
+
+| Area | Behaviour | What a client sees |
+|---|---|---|
+| Downloads | `Browser.setDownloadBehavior` and `Page.setDownloadBehavior` always save into the download directory of the session, whatever path the client named. | The download succeeds, but the file is on the machine that runs the platform. Playwright `download.path()` and `download.saveAs()` do not apply. Fetch the files with `GET /v1/sessions/{id}/downloads`. |
+| File inputs | `DOM.setFileInputFiles`, `Page.handleFileChooser` and the files of `Input.dispatchDragEvent` take files from the session directories only. | Upload the file first with `POST /v1/sessions/{id}/uploads` and use the `file_path` of the answer, which is relative to the session (`uploads/report.pdf`). Any other path is answered with a protocol error. |
+| Navigation | `Page.navigate`, `Target.createTarget` and the methods that load or redirect a request accept `http:`, `https:`, `about:blank`, `about:srcdoc`, `data:`, `blob:`, `javascript:` and the pages of extensions installed in the session. | Other addresses, such as local files and the pages of the browser itself, are answered with a protocol error. |
+| Host-reaching methods | The domains `PWA`, `Tethering`, `Cast` and `SystemInfo`, and the methods `Target.exposeDevToolsProtocol`, `Target.setRemoteLocations`, `Extensions.loadUnpacked` and `Browser.getBrowserCommandLine`, are refused. They act on the computer or on other devices, not on the session. | A protocol error. Install extensions through the extensions API. |
+| Size | One message may be up to 256 MiB. A client that stops reading is disconnected once 64 MiB wait for it. | The WebSocket closes; the session and its other clients go on. |
+
+A refused command gets an ordinary protocol error answer with the code `-32000` and a message that says what to do instead. The connection stays open.
+
+The `electron-tab` driver is stricter. An agent tab lives in the same process as the Bonnie window, so its clients get a fixed list of the protocol domains that page automation needs (`Page`, `DOM`, `Runtime`, `Input`, `Network`, `Emulation` and similar). A command outside the list is refused, including commands that a later browser version adds. Playwright and Puppeteer work within that list; a client that needs the whole protocol should use `chromium-proc`.
+
+The REST routes, tasks, the agent and the initial URL of a session accept `http:`, `https:`, `about:blank` and `data:` addresses.
 
 ## Session tokens and the live view
 
@@ -74,7 +112,9 @@ A session token is a credential for one session. It has one scope, an expiry (24
 
 Create more tokens with `POST /v1/sessions/{id}/tokens` and revoke them with `DELETE /v1/sessions/{id}/tokens/{token_id}`.
 
-The live view is a page at `/live/<session_id>?token=<token>`. It shows a screencast of the active page of the session and can be embedded in another page. It works the same way for both drivers. Set `session.live_view.read_only` to make every live view of a session watch-only.
+A token belongs to its session. It is refused for any other session, on the REST routes, the gateway and the live view.
+
+The live view is a page at `/live/<session_id>?token=<token>`. It shows a screencast of the active page of the session. It can be embedded in a frame by the platform's own origin and by the origins on the allow list (`BONNIE_ALLOWED_ORIGINS`); other pages cannot frame it. It works the same way for both drivers. Set `session.live_view.read_only` to make every live view of a session watch-only.
 
 ## Recordings
 
@@ -200,7 +240,9 @@ An agent that has no API key can ask for one. A person stays in control of the d
 3. The user opens the **Access** tab of the dashboard, finds the request, types the same code and presses Approve, or presses Deny. Typing the code proves that the request on screen is the one the user's own agent made.
 4. The agent polls `GET /v1/agent-access/challenge?request_id=<id>` with the poll token as a bearer token. Once approved, the answer holds an API key limited to the approved scopes. The key is handed out exactly once.
 
-A request expires after 10 minutes. When a request names no scopes, the key gets `sessions:read`, `sessions:write`, `sessions:control` and `tools:use`. A grant can be revoked from the same tab.
+A request expires after 10 minutes. When a request names no scopes, the key gets `sessions:read`, `sessions:write`, `sessions:cdp` and `tools:use`. `sessions:cdp` is full control of a session, so an agent that needs less should ask for `sessions:interact` or `sessions:view`. An approval can grant only scopes that the approver holds. A grant can be revoked from the same tab.
+
+Filing requests is limited to 10 a minute for one remote address.
 
 ## Rate limits and `429`
 
@@ -219,9 +261,10 @@ The API also has routes for session batches, volumes (shared file storage for se
 
 ## Security boundaries
 
-- The API listens on the loopback interface and every request needs an API key.
+- The API listens on the loopback interface and every request needs an API key, sent in a header.
 - The `Host` header must be a loopback name or a name on the allow list, and an `Origin` header must be the platform's own or on the allow list. A web page open in a browser on the same machine cannot call the API.
-- The `sessions:control` scope gives full control of the browser of a session.
-- Personal browsing and agent sessions do not share storage or a debugging endpoint.
+- Every route declares its scopes, and a route without a declaration is refused.
+- The `sessions:cdp` scope, and a `cdp` session token, give full control of the browser of one session. The gateway keeps that control inside the session.
+- Session browsers open no debugging port. Personal browsing and agent sessions do not share storage or a debugging endpoint.
 
-The threat model is in [SECURITY.md](../SECURITY.md). Known gaps are in [limitations.md](limitations.md).
+The protections are described in [security.md](security.md) and the threat model is in [SECURITY.md](../SECURITY.md). Known gaps are in [limitations.md](limitations.md).

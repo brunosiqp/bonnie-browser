@@ -58,9 +58,10 @@ A interface do aplicativo está em inglês. Os nomes de botões e menus citados 
 - Pedidos de permissão por site para câmera, microfone, localização, notificações e solicitações semelhantes, com decisões lembradas.
 - Modo leitor, picture in picture, menu de compartilhamento, impressão, salvar como PDF e zoom da página.
 - Abas inativas são suspensas depois de 30 minutos para liberar memória. Isso pode ser desligado.
-- Extensões do Chrome, com suporte parcial às APIs. Veja [Limitações](docs/limitations.md).
+- Extensões do Chrome, com suporte parcial às APIs. Pacotes da loja só são instalados depois que a assinatura é verificada. Veja [Limitações](docs/limitations.md).
 - Importação de favoritos e histórico de perfis do Chrome e do Edge, de favoritos a partir de um arquivo HTML e de senhas a partir de um arquivo CSV.
-- Verificação de atualizações nos GitHub Releases para a versão instalada.
+- Atualizações pelos GitHub Releases: a versão instalada se atualiza sozinha, e a versão portátil avisa quando há uma versão nova e leva à página de download.
+- Janelas pop-up que sempre mostram de onde vem o conteúdo, e downloads que recebem a marca de origem da internet do Windows, para que o SmartScreen e o Modo de Exibição Protegido do Office se apliquem.
 
 ### Aparência
 
@@ -73,9 +74,9 @@ A interface do aplicativo está em inglês. Os nomes de botões e menus citados 
 
 ### Plataforma de agentes
 
-- API REST em `/v1`, ligada à interface de loopback e protegida por chave de API, verificações de `Host` e `Origin` e limites de taxa.
+- API REST em `/v1`, ligada à interface de loopback e protegida por chave de API enviada em cabeçalho, escopos em todas as rotas, verificações de `Host` e `Origin` e limites de taxa.
 - Sessões com dois drivers: `chromium-proc` inicia um processo isolado da família Chromium para cada sessão, e `electron-tab` mostra a sessão como uma aba visível em uma janela do Bonnie.
-- Um gateway CDP, para que Playwright, Puppeteer e outros clientes do DevTools Protocol se conectem com uma única URL.
+- Um gateway CDP, para que Playwright, Puppeteer e outros clientes do DevTools Protocol se conectem com uma única URL. Os navegadores das sessões são controlados por um pipe e não abrem porta de depuração.
 - Uma página de visualização ao vivo que pode ser incorporada, somente leitura ou interativa, aberta com tokens de sessão de escopo limitado.
 - Gravações: quadros de vídeo, o log do console e um HAR básico de cada sessão.
 - Perfis de sessão salvos e identidades cujas credenciais ficam em um cofre cifrado. Agentes e tarefas digitam segredos por meio de marcadores `<secret>NOME</secret>` e nunca veem os valores.
@@ -83,22 +84,22 @@ A interface do aplicativo está em inglês. Os nomes de botões e menus citados 
 - Webhooks assinados com o cabeçalho `Bonnie-Signature` e reenviados em caso de falha.
 - Pareamento de acesso de agentes: um agente pede uma chave própria, e uma pessoa aprova o pedido digitando o código curto que o agente exibe.
 - Desafios de verificação humana (CAPTCHAs) são detectados e entregues a uma pessoa. Nunca são resolvidos automaticamente.
-- Três servidores MCP (`browser`, `platform`, `docs`), um SDK TypeScript, um SDK Python e o cliente de linha de comando `bonnie`.
+- Quatro servidores MCP (`browser`, `platform`, `docs`, `site-actions`), um SDK TypeScript, um SDK Python e o cliente de linha de comando `bonnie`.
 - Modo servidor: a mesma plataforma em um único contêiner, sem o aplicativo de desktop.
 
-Cobertura de rotas da API, medida pela ferramenta de contrato: 140 de 140 rotas de referência estão registradas. 137 estão implementadas e 3 respondem `501`. A lista está em [docs/api/compatibility.md](docs/api/compatibility.md).
+A compatibilidade com a API de referência é medida em três níveis pelas ferramentas de contrato. Das 140 rotas de referência, 140 estão registradas, 137 estão implementadas (3 respondem `501`, com o motivo indicado) e 73 estão validadas por esquema, com as bibliotecas cliente de referência executadas contra uma plataforma local. O significado dos níveis está em [docs/api.md](docs/api.md#the-three-levels-of-the-matrix), e a lista está em [docs/api/compatibility.md](docs/api/compatibility.md).
 
 ## Instalação
 
-O Bonnie 1.0.0 é compilado para Windows 11 x64.
+O Bonnie 1.0.1 é compilado para Windows 11 x64.
 
 1. Abra a [página de releases](https://github.com/brunosiqp/bonnie-browser/releases) e baixe um destes arquivos:
-   - `Bonnie-Setup-1.0.0-x64.exe`: o instalador. Instala para o usuário atual, não exige direitos de administrador e verifica atualizações.
-   - `Bonnie-Portable-1.0.0-x64.exe`: uma versão portátil, que roda sem instalar. Ela não se atualiza sozinha.
+   - `Bonnie-Setup-1.0.1-x64.exe`: o instalador. Instala para o usuário atual, não exige direitos de administrador e se atualiza sozinho.
+   - `Bonnie-Portable-1.0.1-x64.exe`: uma versão portátil, que roda sem instalar. Ela não se atualiza sozinha: avisa quando há uma versão nova e leva à página de download.
 2. Confira o download com o `SHA256SUMS.txt` do mesmo release:
 
    ```powershell
-   Get-FileHash .\Bonnie-Setup-1.0.0-x64.exe -Algorithm SHA256
+   Get-FileHash .\Bonnie-Setup-1.0.1-x64.exe -Algorithm SHA256
    ```
 
    O hash precisa ser igual à linha daquele arquivo no `SHA256SUMS.txt`.
@@ -106,7 +107,7 @@ O Bonnie 1.0.0 é compilado para Windows 11 x64.
 
 **O instalador não tem assinatura de código.** O Windows SmartScreen vai mostrar um aviso como "O Windows protegeu o computador". Se o hash conferir, escolha "Mais informações" e depois "Executar assim mesmo". Um instalador assinado está no [roteiro](docs/roadmap.md).
 
-A inicialização a frio leva cerca de 0,7 s na máquina de desenvolvimento. Um teste de fumaça carregou 12 de 12 sites públicos.
+O Bonnie inicia em cerca de 0,56 s na máquina de teste, mais devagar que o Microsoft Edge e o Google Chrome na mesma máquina, e usa mais memória que os dois com 30 abas abertas. Os números e o método estão em [docs/performance.md](docs/performance.md).
 
 ### Definir o Bonnie como navegador padrão
 
@@ -192,7 +193,7 @@ O aplicativo instalado inclui o cliente de linha de comando. Aponte um cliente M
 }
 ```
 
-A aba Connect do painel mostra este bloco com o caminho real da sua instalação. Os outros dois servidores iniciam com `["mcp", "platform"]` e `["mcp", "docs"]`. Veja [docs/mcp.md](docs/mcp.md).
+A aba Connect do painel mostra este bloco com o caminho real da sua instalação. Os outros três servidores iniciam com `["mcp", "platform"]`, `["mcp", "docs"]` e `["mcp", "site-actions"]`. Veja [docs/mcp.md](docs/mcp.md).
 
 ### Modo servidor
 
@@ -285,17 +286,20 @@ O [CONTRIBUTING.md](CONTRIBUTING.md) cobre a estrutura do repositório, o estilo
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Instalação, navegador padrão, importação, perfis, atalhos de teclado |
 | [docs/agent-platform.md](docs/agent-platform.md) | Sessões, drivers, gateway, visualização ao vivo, gravações, identidades, tarefas, webhooks |
-| [docs/api.md](docs/api.md) | Autenticação, erros, limites de taxa |
+| [docs/api.md](docs/api.md) | Autenticação, escopos, erros, limites de taxa, os três níveis de compatibilidade |
 | [docs/api/openapi.json](docs/api/openapi.json) | Descrição OpenAPI de todas as rotas |
-| [docs/api/compatibility.md](docs/api/compatibility.md) | Matriz de cobertura de rotas |
+| [docs/api/compatibility.md](docs/api/compatibility.md) | Matriz de compatibilidade: registrada, implementada e validada por esquema |
 | [docs/sdk.md](docs/sdk.md) | SDKs TypeScript e Python |
-| [docs/mcp.md](docs/mcp.md) | Os três servidores MCP e suas ferramentas |
+| [docs/mcp.md](docs/mcp.md) | Os quatro servidores MCP e suas ferramentas |
 | [docs/cli.md](docs/cli.md) | O comando `bonnie` |
 | [deploy/README.md](deploy/README.md) | Modo servidor com Docker Compose |
 | [docs/architecture.md](docs/architecture.md) | Como as partes se encaixam |
+| [docs/security.md](docs/security.md) | Checklist de segurança do Electron, proteções da API local, limites conhecidos |
+| [docs/performance.md](docs/performance.md) | Tempo de início, memória e CPU em repouso ao lado do Edge e do Chrome |
+| [docs/ops/chromium-patches.md](docs/ops/chromium-patches.md) | Roteiro operacional para correções de segurança do Chromium e do Electron |
 | [docs/adr/](docs/adr/) | Registros de decisões de arquitetura |
 | [docs/limitations.md](docs/limitations.md) | Limitações conhecidas da versão 1 |
-| [docs/roadmap.md](docs/roadmap.md) | Ideias para versões futuras |
+| [docs/roadmap.md](docs/roadmap.md) | O plano para as próximas versões |
 | [examples/](examples/README.md) | Exemplos em TypeScript, Python e MCP |
 | [CHANGELOG.md](CHANGELOG.md) | Notas de versão |
 
@@ -305,7 +309,7 @@ A versão 1 tem lacunas conhecidas. As principais: o instalador não tem assinat
 
 ## Segurança
 
-A chave de API dá controle das sessões de agentes, então trate-a como uma senha. O modelo de ameaças e a forma de relatar uma vulnerabilidade em particular estão em [SECURITY.md](SECURITY.md). Nenhuma auditoria de segurança independente foi feita.
+A chave de API dá controle das sessões de agentes, então trate-a como uma senha. Ela é aceita somente em cabeçalhos da requisição, e chaves com escopos mais restritos vêm do pareamento de acesso de agentes. O [docs/security.md](docs/security.md) descreve o reforço de segurança: o checklist de segurança do Electron item por item, as proteções da API local e os limites conhecidos. O modelo de ameaças e a forma de relatar uma vulnerabilidade em particular estão em [SECURITY.md](SECURITY.md). Nenhuma auditoria de segurança independente foi feita.
 
 ## Licença
 

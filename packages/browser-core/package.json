@@ -1,6 +1,6 @@
 {
   "name": "@bonnie/browser-core",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "History, bookmarks, downloads, passwords, importers and site settings.",
   "license": "Apache-2.0",

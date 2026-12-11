@@ -50,7 +50,7 @@ flowchart TB
     agenttab["Agent tab<br/>partition agent-&lt;sessionId&gt;"]
   end
 
-  chromium["Chromium-family process per session<br/>own user data directory,<br/>debugging port on 127.0.0.1"]
+  chromium["Chromium-family process per session<br/>own user data directory,<br/>driven over a pipe, no debugging port"]
 
   entry --> ctx
   entry --> start
@@ -81,7 +81,7 @@ flowchart TB
   gateway --> engine
   live --> engine
   rec --> engine
-  dproc -- "CDP" --> chromium
+  dproc -- "CDP over a pipe" --> chromium
   dtab -- "per-tab debugger API" --> agenttab
   win --> agenttab
   pages -- "dashboard: platform.request" --> api
@@ -98,8 +98,8 @@ flowchart TB
 | Service | File | Role |
 |---|---|---|
 | `NetworkGuard` | `services/network.ts` | Tracker blocking and HTTPS-first navigation. |
-| `DownloadManager` | `services/downloads.ts` | Download tracking and file naming. |
-| `ExtensionManager` | `services/extensions.ts` | Unpacks and loads extensions. |
+| `DownloadManager` | `services/downloads.ts` | Download tracking, file naming and the internet origin mark on Windows. |
+| `ExtensionManager` | `services/extensions.ts` | Verifies the signature of extension packages (`services/crx3.ts`), unpacks and loads them. |
 | `Updater` | `services/updater.ts` | Update checks. |
 | `attachPermissions` | `services/permissions.ts` | Site permission prompts and stored decisions. |
 | `registerAutofill` | `services/autofill.ts` | Password fill and capture for the page preload. |
@@ -117,6 +117,8 @@ flowchart TB
 
 Both kinds run sandboxed, with context isolation and without Node.js integration. The UI sends commands over the `bonnie:cmd` IPC channel; the main process accepts them only from the UI view of a known window.
 
+A page that opens a real popup gets a `PopupWindow` (`popup-window.ts`): a window of its own with the page below a read-only address strip. The strip is a separate view with its own preload (`preload/popup-bar.js`), and its content (origin and security indicator) is built in the main process. The page decides only the size and the position of its popup. `OpenLimiter` (`shared/open-limiter.ts`) caps how many windows and tabs one page may open. This is the same for personal windows and for agent tabs.
+
 A window uses one of three kinds of session:
 
 | Window | Electron session |
@@ -131,6 +133,8 @@ A window uses one of three kinds of session:
 
 All of them load the same React bundle (`renderer/pages.html`), served from the renderer output directory in a packaged build and from the dev server in development. HTML responses carry a Content Security Policy that allows scripts only from the application itself.
 
+Internal pages are reached from the address field, the menus and other internal pages. A navigation that web content starts towards a `bonnie://` address is refused (`page-guards.ts`), in tabs and in popups.
+
 Internal pages talk to the main process through the page bridge (`pages.ts`, IPC channel `bonnie:page`). The `dashboard` page uses it to call the platform's REST API in-process: the main process injects the request into the API server with the key attached. The dashboard also displays the API key so the owner can copy it.
 
 ### Profile and vault
@@ -141,7 +145,7 @@ Internal pages talk to the main process through the page bridge (`pages.ts`, IPC
 |---|---|---|
 | `browser.db` | `BrowserStore` (`@bonnie/browser-core`) | History, bookmarks, downloads, passwords, site settings, session state. SQLite through `node:sqlite`. |
 | `vault.json` | `Vault` (`@bonnie/vault`) | Secrets sealed with AES-256-GCM. Saved passwords live here; `browser.db` keeps only a reference. |
-| `vault.key`, `vault.key.bak` | `OsKeyProvider` | The vault key, wrapped with Electron `safeStorage`, plus a second copy wrapped with DPAPI on Windows. |
+| `vault.key`, `vault.key.bak` | `OsKeyProvider` | The vault key, wrapped with Electron `safeStorage`, plus a second copy wrapped with DPAPI on Windows. The key file starts with a prefix that names its format (`wrapped:` or `plain:`); files without a prefix, written by 1.0.0, are still read. |
 
 ## Agent platform
 
@@ -149,7 +153,9 @@ Internal pages talk to the main process through the page bridge (`pages.ts`, IPC
 
 ### REST API
 
-A Fastify server built by `buildApiServer`. Every request passes the guards first: `Host` and `Origin` validation (`api/guards.ts`), API key authentication (`ApiKeyService`) and rate limiting (`RateLimiter`).
+A Fastify server built by `buildApiServer`. Every request passes the guards first: `Host` and `Origin` validation (`api/guards.ts`), API key authentication from request headers (`ApiKeyService`), rate limiting (`RateLimiter`) and the scope check.
+
+Every route definition declares the scope it needs. `assertRouteScopes` runs when the server is built and throws when a route that takes an API key declares none, so the platform does not start with an unguarded route. Checks that depend on the request, such as access to one session or the resources named by a session configuration, are in `api/session-scopes.ts`. `api/authorization-matrix.test.ts` walks every route with one key for each scope. The scopes are listed in [api.md](api.md#scopes).
 
 | Routes | Purpose |
 |---|---|
@@ -166,20 +172,27 @@ A Fastify server built by `buildApiServer`. Every request passes the guards firs
 
 | Driver | Class | Where the session runs | New contexts |
 |---|---|---|---|
-| `chromium-proc` | `ChromiumProcDriver` (built in, default) | A separate Chromium-family process with its own user data directory and a private debugging port on `127.0.0.1`. | yes |
+| `chromium-proc` | `ChromiumProcDriver` (built in, default) | A separate Chromium-family process with its own user data directory, started with `--remote-debugging-pipe`. | yes |
 | `electron-tab` | `ElectronTabDriver` (registered by the desktop app) | A visible tab in a Bonnie window, in its own partition, reached through the per-tab debugger API. | no |
+
+No session browser opens a debugging port. `ChromiumProcDriver` talks to its process over the pipe (`engine/cdp-pipe.ts`). A pipe is one connection, so `CdpMux` (`engine/cdp-mux.ts`) shares it between the platform's own use and the clients of the gateway: it rewrites message ids and keeps the protocol sessions of each client apart. `ElectronTabDriver` filters the commands of its clients against a fixed list of page domains (`services/agent-cdp-policy.ts`).
 
 ### CDP gateway
 
-`CdpGateway` is the only way for a client to reach a session's DevTools Protocol endpoint. It checks the API key or a session token, routes the connection to the session's driver and counts connections for the idle timeout.
+`CdpGateway` is the only way for a client to reach a session's DevTools Protocol endpoint. It checks a session token or an API key, routes the connection to the session's driver, applies the method policy (`gateway/cdp-policy.ts`) to every client message and counts connections for the idle timeout.
 
-- `ws://host/cdp?sessionId=<id>&apiKey=<key>` or `ws://host/cdp?token=<session token>`
+- `ws://host/cdp?token=<session token>`, which is what the `cdp_url` of a session holds
+- `ws://host/cdp?sessionId=<id>`, with an API key that grants `sessions:cdp` in a header
 - `ws://host/cdp/<id>` with an optional `/devtools/browser/...` or `/devtools/page/...` suffix
-- `http://host/cdp/<id>/json/version` and `/json/list`, with WebSocket URLs rewritten to point back at the gateway
+- `http://host/cdp/<id>/json/version` and `/json/list`, with WebSocket URLs rewritten to point back at the gateway. They carry a session token: the caller's own, or a short-lived one issued for a caller that presented an API key
+
+An API key is read from a header only. The one credential a URL can carry is a session token.
+
+Each client message is parsed, checked and written out again before it is forwarded, so the browser reads exactly what was checked. The policy keeps downloads and file inputs inside the directories of the session, limits navigation to the schemes of web content and refuses a few domains that act on the host. The gateway also bounds the size of a message and the backlog of a client that stopped reading. The behaviour that clients see is in [agent-platform.md](agent-platform.md#what-the-gateway-restricts).
 
 ### Live view
 
-`LiveView` serves an embeddable page at `/live/<session_id>` and a WebSocket at `/live/<session_id>/ws`. The page shows a screencast of the session's active page. Tokens with the `live_view` scope may also send mouse and keyboard input. It uses only the session's protocol connection, so it behaves the same for both drivers.
+`LiveView` serves a page at `/live/<session_id>` and a WebSocket at `/live/<session_id>/ws`. The page shows a screencast of the session's active page. Its `frame-ancestors` policy lets the platform's own origin and the allowed origins embed it. Tokens with the `live_view` scope may also send mouse and keyboard input. It uses only the session's protocol connection, so it behaves the same for both drivers.
 
 ### Recording
 
@@ -207,7 +220,7 @@ sequenceDiagram
   E->>D: launch
   D->>B: start process or open tab
   A-->>C: session details
-  C->>G: WebSocket /cdp/<id>
+  C->>G: WebSocket cdp_url (session token)
   G->>D: connect
   D->>B: DevTools Protocol
   C->>B: commands and events, relayed by the gateway
@@ -221,6 +234,7 @@ sequenceDiagram
 - Personal browsing and agent sessions do not share a storage partition, a user data directory or a debugging endpoint.
 - Platform data lives in `<userData>/platform`; profile data in `<userData>/profiles/<id>`.
 - Pages never receive Node.js access. Internal pages get a narrow, named IPC bridge; web pages get only the autofill hooks of the page preload.
-- The platform binds to the loopback interface and authenticates every request.
+- The platform binds to the loopback interface, authenticates every request and checks the scope of every route.
+- No browser opens a debugging port: not the application on a personal profile, and not the session browsers.
 
-The threat model is in [`SECURITY.md`](../SECURITY.md).
+The shipped executable has its runtime switches fixed at build time (`electronFuses` in `apps/desktop/electron-builder.yml`). [security.md](security.md) goes through them and through the rest of the hardening. The threat model is in [`SECURITY.md`](../SECURITY.md).
