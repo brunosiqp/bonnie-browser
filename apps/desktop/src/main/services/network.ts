@@ -1,10 +1,16 @@
 import { ElectronBlocker, fromElectronDetails } from '@ghostery/adblocker-electron';
-import { net, type Session } from 'electron';
+import { net, type CallbackResponse, type OnBeforeRequestListenerDetails, type Session } from 'electron';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isLocalNetworkHost } from '../../shared/urls';
+import { dispatcherFor } from './request-dispatcher';
 
 const ENGINE_MAX_AGE_MS = 4 * 24 * 60 * 60 * 1000;
+const WEB_URLS = ['http://*/*', 'https://*/*'];
+// The two handlers never answer the same request: one takes top-level navigations, the other
+// everything else. The order only says which is asked first.
+const HTTPS_FIRST_PRIORITY = 200;
+const BLOCKING_PRIORITY = 100;
 
 export interface NetworkGuardOptions {
   cacheDir: string;
@@ -79,56 +85,72 @@ export class NetworkGuard {
     }
   }
 
+  /** Registers the two handlers of the guard in the request dispatcher of the session. */
   attach(session: Session): void {
-    session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
-      let url: URL;
-      try {
-        url = new URL(details.url);
-      } catch {
-        callback({});
-        return;
-      }
-      if (details.resourceType === 'mainFrame') {
-        if (
-          url.protocol === 'http:' &&
-          this.options.httpsFirstEnabled() &&
-          // Decided on the parsed host: only real local names and private address literals are exempt.
-          !isLocalNetworkHost(url.hostname) &&
-          !this.insecureAllowed.has(url.host)
-        ) {
-          this.upgraded.add(url.host);
-          url.protocol = 'https:';
-          callback({ redirectURL: url.toString() });
-          return;
-        }
-        callback({});
-        return;
-      }
-      if (!this.blocker || !this.options.blockingEnabled()) {
-        callback({});
-        return;
-      }
-      try {
-        const { match, redirect } = this.blocker.match(fromElectronDetails(details));
-        if (redirect) {
-          callback({ redirectURL: redirect.dataUrl });
-          return;
-        }
-        if (match) {
-          let pageHost = '';
-          try {
-            pageHost = new URL(details.referrer || details.frame?.top?.url || '').hostname;
-          } catch {
-            /* no page context */
-          }
-          this.options.onBlocked(url.hostname, pageHost);
-          callback({ cancel: true });
-          return;
-        }
-      } catch {
-        /* never let a filter error break a request */
-      }
-      callback({});
+    const dispatcher = dispatcherFor(session, { log: this.options.log });
+    dispatcher.register({
+      id: 'network.https-first',
+      priority: HTTPS_FIRST_PRIORITY,
+      urls: WEB_URLS,
+      onBeforeRequest: (details) => this.upgradeNavigation(details),
     });
+    dispatcher.register({
+      id: 'network.blocking',
+      priority: BLOCKING_PRIORITY,
+      urls: WEB_URLS,
+      onBeforeRequest: (details) => this.blockRequest(details),
+    });
+  }
+
+  /** HTTPS-first: a top-level navigation over plain HTTP is redirected to HTTPS. */
+  private upgradeNavigation(details: OnBeforeRequestListenerDetails): CallbackResponse | undefined {
+    if (details.resourceType !== 'mainFrame') return undefined;
+    let url: URL;
+    try {
+      url = new URL(details.url);
+    } catch {
+      return undefined;
+    }
+    if (
+      url.protocol === 'http:' &&
+      this.options.httpsFirstEnabled() &&
+      // Decided on the parsed host: only real local names and private address literals are exempt.
+      !isLocalNetworkHost(url.hostname) &&
+      !this.insecureAllowed.has(url.host)
+    ) {
+      this.upgraded.add(url.host);
+      url.protocol = 'https:';
+      return { redirectURL: url.toString() };
+    }
+    return undefined;
+  }
+
+  /** Blocking of ads and trackers. Top-level navigations are never blocked. */
+  private blockRequest(details: OnBeforeRequestListenerDetails): CallbackResponse | undefined {
+    if (details.resourceType === 'mainFrame') return undefined;
+    if (!this.blocker || !this.options.blockingEnabled()) return undefined;
+    let url: URL;
+    try {
+      url = new URL(details.url);
+    } catch {
+      return undefined;
+    }
+    try {
+      const { match, redirect } = this.blocker.match(fromElectronDetails(details));
+      if (redirect) return { redirectURL: redirect.dataUrl };
+      if (match) {
+        let pageHost = '';
+        try {
+          pageHost = new URL(details.referrer || details.frame?.top?.url || '').hostname;
+        } catch {
+          /* no page context */
+        }
+        this.options.onBlocked(url.hostname, pageHost);
+        return { cancel: true };
+      }
+    } catch {
+      /* never let a filter error break a request */
+    }
+    return undefined;
   }
 }
