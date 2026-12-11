@@ -48,9 +48,37 @@ export function findInstallation() {
   for (const block of output.split(/\r?\n\r?\n/)) {
     const value = (name) => new RegExp(`^\\s+${name}\\s+REG_\\w+\\s+(.*)$`, 'm').exec(block)?.[1]?.trim();
     if (!/^Bonnie\b/.test(value('DisplayName') ?? '')) continue;
-    const location = value('InstallLocation');
+    const location = (value('InstallLocation') ?? '').replace(/^"|"$/g, '');
     if (!location) continue;
     return { version: value('DisplayVersion') ?? '', exe: path.join(location, 'Bonnie.exe') };
+  }
+  return null;
+}
+
+/** The installation by where a per-user installer puts it, for a registry that does not describe it. */
+function findInstallationOnDisk() {
+  const programs = path.join(process.env.LOCALAPPDATA ?? '', 'Programs');
+  let names = [];
+  try {
+    names = readdirSync(programs);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    const exe = path.join(programs, name, 'Bonnie.exe');
+    if (!existsSync(exe)) continue;
+    let version = '';
+    try {
+      version = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Item -LiteralPath $env:BONNIE_EXE).VersionInfo.ProductVersion'], {
+        encoding: 'utf8',
+        env: { ...process.env, BONNIE_EXE: exe },
+      })
+        .trim()
+        .replace(/^(\d+\.\d+\.\d+)\.0$/, '$1');
+    } catch {
+      // The version stays unknown.
+    }
+    return { version, exe };
   }
   return null;
 }
@@ -146,9 +174,21 @@ execFileSync(previous, ['/S'], { stdio: 'inherit' });
 let installed = null;
 for (let attempt = 0; attempt < 120 && !(installed && existsSync(installed.exe)); attempt += 1) {
   await sleep(1000);
-  installed = findInstallation();
+  installed = findInstallation() ?? findInstallationOnDisk();
 }
-if (!installed || !existsSync(installed.exe)) fail('the previous version did not install');
+if (!installed || !existsSync(installed.exe)) {
+  try {
+    console.error(execFileSync('reg', ['query', UNINSTALL_KEY, '/s'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+  } catch (error) {
+    console.error(`update-e2e: the uninstall key cannot be read: ${error.message}`);
+  }
+  try {
+    console.error(readdirSync(path.join(process.env.LOCALAPPDATA ?? '', 'Programs')).join(', '));
+  } catch {
+    console.error('update-e2e: no per-user Programs directory');
+  }
+  fail('the previous version did not install');
+}
 const oldVersion = installed.version;
 step(`installed ${oldVersion} at ${installed.exe}; the feed offers ${newVersion}`);
 if (oldVersion === newVersion) fail('the previous version and the new version are the same');

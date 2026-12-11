@@ -51,7 +51,10 @@ function inspectProcesses(needle: string): ProcessSnapshot | null {
   return { commandLines: list(parsed.commandLines), listeners: list(parsed.listeners) };
 }
 
-const browsers = (['chrome', 'edge'] as const).map((name) => ({ name, executable: installed(name) }));
+// Off Windows one browser is enough; the second run is for the two that ship there.
+const browsers = (['chrome', 'edge'] as const)
+  .filter((name) => process.platform === 'win32' || name === 'chrome')
+  .map((name) => ({ name, executable: installed(name) }));
 
 describe.each(browsers)('chromium-proc over a debugging pipe ($name)', ({ executable }) => {
   let workDir: string;
