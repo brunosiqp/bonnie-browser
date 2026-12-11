@@ -23,6 +23,14 @@
         "BONNIE_API_URL": "http://127.0.0.1:4780",
         "BONNIE_API_KEY": "<your API key>"
       }
+    },
+    "bonnie-site-actions": {
+      "command": "bonnie",
+      "args": ["mcp", "site-actions"],
+      "env": {
+        "BONNIE_API_URL": "http://127.0.0.1:4780",
+        "BONNIE_API_KEY": "<your API key>"
+      }
     }
   }
 }

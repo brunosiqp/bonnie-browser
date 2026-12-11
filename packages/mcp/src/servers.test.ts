@@ -99,7 +99,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 const created = { data: { id: 's1', cdp_url: 'ws://127.0.0.1/cdp?sessionId=s1&token=t', live_view_url: 'http://127.0.0.1/live/s1?token=t' } };
 
 describe('every server', () => {
-  it.each(['browser', 'platform', 'docs'] as const)('%s lists tools with a description and an object input schema', async (kind) => {
+  it.each(['browser', 'platform', 'docs', 'site-actions'] as const)('%s lists tools with a description and an object input schema', async (kind) => {
     const client = await connect(kind);
     const { tools } = await client.listTools();
     expect(tools.length).toBeGreaterThan(3);
@@ -454,6 +454,187 @@ describe('docs server', () => {
   });
 });
 
+describe('site-actions server', () => {
+  const search = {
+    id: 'a1',
+    host: 'shop.example',
+    name: 'search',
+    description: 'Search the catalogue',
+    input_schema: { type: 'object', required: ['term'], properties: { term: { type: 'string' } } },
+    steps: [{ action: 'fill', target: '#q', value: '{{term}}' }],
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+  };
+  const cart = { ...search, id: 'a2', name: 'add-to-cart', description: 'Put the open product in the cart', input_schema: null };
+  const run = {
+    id: 'e1',
+    task_id: null,
+    task_name: null,
+    version: null,
+    status: 'completed',
+    trigger: 'site_action:search',
+    input: { term: 'lamp' },
+    output: { results: 3 },
+    error: null,
+    steps: [{ path: '0', action: 'fill', status: 'ok', duration_ms: 12 }],
+    session_id: 's1',
+    started_at: '2026-01-01T00:00:00.000Z',
+    ended_at: '2026-01-01T00:00:01.000Z',
+  };
+
+  it('declares which tools only read', async () => {
+    const client = await connect('site-actions');
+    const { tools } = await client.listTools();
+    const hints = Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]));
+    expect(Object.keys(hints).sort()).toEqual(['find_site_actions', 'get_site_action', 'get_site_action_run', 'run_site_action']);
+    expect(hints['find_site_actions']).toEqual({ readOnlyHint: true });
+    expect(hints['get_site_action']).toEqual({ readOnlyHint: true });
+    expect(hints['get_site_action_run']).toEqual({ readOnlyHint: true });
+    expect(hints['run_site_action']).toEqual({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+    const runTool = tools.find((tool) => tool.name === 'run_site_action');
+    expect(runTool?.inputSchema.required).toEqual(['action_id', 'session_id']);
+  });
+
+  it('finds the actions of a site given as a host or a URL, without their steps', async () => {
+    routes['GET /v1/site-actions'] = (_request, response) => send(response, 200, { data: { count: 2, items: [search, cart] } });
+    const client = await connect('site-actions');
+
+    const all = JSON.parse((await call(client, 'find_site_actions', { site: 'https://Shop.Example/cart?x=1' })).text) as {
+      host: string;
+      count: number;
+      total: number;
+      items: Array<Record<string, unknown>>;
+    };
+    expect(seen[0]?.query.get('host')).toBe('shop.example');
+    expect(seen[0]?.headers['bonnie-api-key']).toBe('test-key');
+    expect(all).toMatchObject({ host: 'shop.example', count: 2, total: 2 });
+    expect(all.items[0]).toEqual({
+      id: 'a1',
+      host: 'shop.example',
+      name: 'search',
+      description: 'Search the catalogue',
+      input_schema: search.input_schema,
+    });
+
+    await call(client, 'find_site_actions', { site: '127.0.0.1:4999' });
+    expect(seen[1]?.query.get('host')).toBe('127.0.0.1:4999');
+
+    const byWords = JSON.parse((await call(client, 'find_site_actions', { query: 'CART product' })).text) as {
+      count: number;
+      items: Array<{ id: string }>;
+    };
+    expect(seen[2]?.query.has('host')).toBe(false);
+    expect(byWords.items.map((item) => item.id)).toEqual(['a2']);
+
+    const limited = JSON.parse((await call(client, 'find_site_actions', { limit: 1 })).text) as { count: number; total: number };
+    expect(limited).toMatchObject({ count: 1, total: 2 });
+  });
+
+  it('answers an empty list when nothing matches', async () => {
+    routes['GET /v1/site-actions'] = (request, response) =>
+      send(response, 200, { data: request.query.get('host') === 'other.test' ? { count: 0, items: [] } : { count: 1, items: [search] } });
+    const client = await connect('site-actions');
+
+    const noSite = await call(client, 'find_site_actions', { site: 'other.test' });
+    expect(noSite.isError).toBe(false);
+    expect(JSON.parse(noSite.text)).toEqual({ host: 'other.test', count: 0, total: 0, items: [] });
+
+    const noWords = await call(client, 'find_site_actions', { site: 'shop.example', query: 'checkout' });
+    expect(JSON.parse(noWords.text)).toEqual({ host: 'shop.example', count: 0, total: 0, items: [] });
+  });
+
+  it('refuses a site that is not a host or a URL before asking the platform', async () => {
+    const client = await connect('site-actions');
+    const answer = await call(client, 'find_site_actions', { site: 'http://' });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toMatch(/is not a host name or a URL/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('gets one action in full', async () => {
+    routes['GET /v1/site-actions/a1'] = (_request, response) => send(response, 200, { data: search });
+    const client = await connect('site-actions');
+    expect(JSON.parse((await call(client, 'get_site_action', { action_id: 'a1' })).text)).toEqual(search);
+  });
+
+  it('runs an action inside a session and reads the run again', async () => {
+    routes['POST /v1/site-actions/a1/run'] = (_request, response) => send(response, 200, { data: run });
+    routes['GET /v2/tasks/runs/e1/status'] = (_request, response) => send(response, 200, { data: { runId: 'e1', ...run } });
+    const client = await connect('site-actions');
+
+    const answer = await call(client, 'run_site_action', { action_id: 'a1', session_id: 's1', params: { term: 'lamp' } });
+    expect(answer.isError).toBe(false);
+    expect(JSON.parse(answer.text)).toMatchObject({ id: 'e1', status: 'completed', output: { results: 3 }, session_id: 's1' });
+    expect(seen[0]?.query.get('sessionId')).toBe('s1');
+    expect(seen[0]?.body).toEqual({ params: { term: 'lamp' } });
+
+    await call(client, 'run_site_action', { action_id: 'a1', session_id: 's1' });
+    expect(seen[1]?.body).toEqual({ params: {} });
+
+    expect(JSON.parse((await call(client, 'get_site_action_run', { run_id: 'e1' })).text)).toMatchObject({
+      runId: 'e1',
+      status: 'completed',
+      output: { results: 3 },
+    });
+  });
+
+  it('needs a session to run in', async () => {
+    const client = await connect('site-actions');
+    const answer = await call(client, 'run_site_action', { action_id: 'a1' });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toMatch(/session_id/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('reports parameters that do not match the input schema', async () => {
+    routes['POST /v1/site-actions/a1/run'] = (_request, response) =>
+      apiError(response, 400, 'The parameters do not match the input schema: term is required');
+    const client = await connect('site-actions');
+    const answer = await call(client, 'run_site_action', { action_id: 'a1', session_id: 's1', params: {} });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toBe('The parameters do not match the input schema: term is required (HTTP 400)');
+
+    const wrongType = await call(client, 'run_site_action', { action_id: 'a1', session_id: 's1', params: 'lamp' });
+    expect(wrongType.isError).toBe(true);
+    expect(wrongType.text).toMatch(/params/);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('marks a run that failed as a tool error and keeps its record', async () => {
+    const failedRun = { ...run, status: 'failed', output: null, error: 'Step 0 (fill): no element matches #q.' };
+    routes['POST /v1/site-actions/a1/run'] = (_request, response) => send(response, 200, { data: failedRun });
+    const client = await connect('site-actions');
+    const answer = await call(client, 'run_site_action', { action_id: 'a1', session_id: 's1', params: { term: 'lamp' } });
+    expect(answer.isError).toBe(true);
+    expect(JSON.parse(answer.text)).toMatchObject({ id: 'e1', status: 'failed', error: 'Step 0 (fill): no element matches #q.' });
+  });
+
+  it('explains API failures as tool errors', async () => {
+    const client = await connect('site-actions');
+
+    routes['GET /v1/site-actions'] = (_request, response) => apiError(response, 401, 'Invalid API key.');
+    const unauthorized = await call(client, 'find_site_actions', { site: 'shop.example' });
+    expect(unauthorized.isError).toBe(true);
+    expect(unauthorized.text).toBe('Invalid API key. Check BONNIE_API_KEY.');
+
+    routes['POST /v1/site-actions/a1/run'] = (_request, response) => apiError(response, 403, 'This API key lacks the tasks:run scope.');
+    const forbidden = await call(client, 'run_site_action', { action_id: 'a1', session_id: 's1' });
+    expect(forbidden.isError).toBe(true);
+    expect(forbidden.text).toBe('This API key lacks the tasks:run scope. (HTTP 403)');
+
+    routes['GET /v1/site-actions/nope'] = (_request, response) => apiError(response, 404, 'Site action not found.');
+    const missing = await call(client, 'get_site_action', { action_id: 'nope' });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toBe('Site action not found. (HTTP 404)');
+
+    routes['POST /v1/site-actions/a1/run'] = (_request, response) => apiError(response, 404, 'Session gone not found.');
+    expect((await call(client, 'run_site_action', { action_id: 'a1', session_id: 'gone' })).text).toBe('Session gone not found. (HTTP 404)');
+
+    const noRoute = await call(client, 'get_site_action_run', { run_id: 'e1' });
+    expect(noRoute.text).toMatch(/does not provide this feature yet \(HTTP 404/);
+  });
+});
+
 describe('command line', () => {
   it('parses the server name and its options', () => {
     expect(parseServerArgs(['docs', '--docs', 'a', '--docs=b', '--openapi', 'o.json'])).toEqual({
@@ -468,6 +649,7 @@ describe('command line', () => {
       baseURL: 'http://h',
       apiKey: 'k',
     });
+    expect(parseServerArgs(['site-actions', '--api-key', 'k'])).toMatchObject({ kind: 'site-actions', options: { apiKey: 'k' } });
     expect(() => parseServerArgs(['other'])).toThrow(/Unknown server "other"/);
     expect(() => parseServerArgs(['docs', '--docs'])).toThrow(/needs a value/);
     expect(() => parseServerArgs(['docs', '--nope'])).toThrow(/Unknown option/);
@@ -478,7 +660,7 @@ describe('command line', () => {
     const err: string[] = [];
     const streams = { stdout: (line: string) => out.push(line), stderr: (line: string) => err.push(line) };
     expect(await runMcpCli([], streams)).toBe(2);
-    expect(err.join('\n')).toMatch(/Name the server to start: browser, platform, docs/);
+    expect(err.join('\n')).toMatch(/Name the server to start: browser, platform, docs, site-actions\./);
     expect(await runMcpCli(['--help'], streams)).toBe(0);
     expect(out.join('\n')).toMatch(/Usage: bonnie-mcp <server>/);
   });

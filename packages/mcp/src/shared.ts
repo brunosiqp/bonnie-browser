@@ -8,10 +8,10 @@ import {
 } from '@bonnie/sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-export const MCP_VERSION = '1.0.0';
+export const MCP_VERSION = '1.0.1';
 
-export type ServerKind = 'browser' | 'platform' | 'docs';
-export const SERVER_KINDS: readonly ServerKind[] = ['browser', 'platform', 'docs'];
+export type ServerKind = 'browser' | 'platform' | 'docs' | 'site-actions';
+export const SERVER_KINDS: readonly ServerKind[] = ['browser', 'platform', 'docs', 'site-actions'];
 
 export interface ServerOptions {
   /** Client to use. Built from `apiKey` and `baseURL` (or the environment) when omitted. */

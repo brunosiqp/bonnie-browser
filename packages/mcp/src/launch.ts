@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createBrowserServer } from './browser.js';
 import { createDocsServer } from './docs.js';
 import { createPlatformServer } from './platform.js';
+import { createSiteActionsServer } from './site-actions.js';
 import { MCP_VERSION, SERVER_KINDS, type ServerKind, type ServerOptions } from './shared.js';
 
 export const USAGE = `Usage: bonnie-mcp <server> [options]
@@ -13,6 +14,8 @@ Servers:
   browser    Control one browser session: navigate, click, type, extract, screenshot
   platform   Administer sessions, profiles, recordings, tasks and webhooks
   docs       Search the local documentation and the OpenAPI description
+  site-actions
+             Find and run actions for a site
 
 Options:
   --api-url <url>      Platform address (default: BONNIE_API_URL or http://127.0.0.1:4780)
@@ -32,6 +35,7 @@ export function isServerKind(value: string): value is ServerKind {
 export function createServer(kind: ServerKind, options: ServerOptions = {}): McpServer {
   if (kind === 'browser') return createBrowserServer(options);
   if (kind === 'platform') return createPlatformServer(options);
+  if (kind === 'site-actions') return createSiteActionsServer(options);
   return createDocsServer(options);
 }
 
