@@ -1,4 +1,4 @@
-import type { ManagedSession } from '../../engine/engine.js';
+import type { ManagedSession, SessionEngine } from '../../engine/engine.js';
 import { ApiError } from '../../errors.js';
 import {
   CreateSessionTokensSchema,
@@ -6,6 +6,7 @@ import {
   SessionFilterQuerySchema,
   SessionHistoryQuerySchema,
   SessionPageQuerySchema,
+  TOKEN_SCOPE_ACCESS,
   TOKEN_SCOPES,
   type TokenScope,
 } from '../../schema/requests.js';
@@ -31,6 +32,7 @@ import { tokenMetadata, type MintedToken } from '../../tokens/session-tokens.js'
 import { newId } from '../../util/ids.js';
 import { requireScope } from '../auth.js';
 import { defineRoute, type ApiContext, type RouteDefinition } from '../route.js';
+import { SESSION_CONFIG_SCOPES, mayHoldSessionAccess, requireSessionConfigScopes } from '../session-scopes.js';
 
 const TAG = 'Browser Sessions';
 const THIRTY_DAYS_SECONDS = 30 * 24 * 3600;
@@ -123,21 +125,50 @@ function requireRecord(context: ApiContext, id: string): SessionRecord {
   return record;
 }
 
-/** A session that starts logged in as an identity needs a key that may use identities. */
-function requireIdentityScope(config: SessionConfig, key: ApiKeyRecord | null): void {
-  if (config.identities?.length) requireScope(key, 'identities:read');
+const CONFIG_SCOPES = SESSION_CONFIG_SCOPES;
+
+/**
+ * The URLs of a session's credentials that this key may be handed: all of them
+ * for the key that created the session, otherwise only what its scopes cover.
+ */
+export function visibleAccess(
+  access: Record<string, unknown> | undefined,
+  key: ApiKeyRecord | null,
+  creatorKeyId: string | null | undefined,
+): { cdp_url?: unknown; live_view_url?: unknown } {
+  if (!access) return {};
+  return {
+    ...(mayHoldSessionAccess(key, creatorKeyId, 'sessions:cdp') ? { cdp_url: access['cdp_url'] } : {}),
+    ...(mayHoldSessionAccess(key, creatorKeyId, 'sessions:interact') ? { live_view_url: access['live_view_url'] } : {}),
+  };
 }
 
-/** In-memory results of async creations; the secrets in the URLs are never persisted. */
-const asyncResults = new WeakMap<ApiContext, Map<string, Record<string, unknown>>>();
+/**
+ * In-memory results of async creations; the secrets in the URLs are never
+ * persisted, and they are dropped as soon as their session ends.
+ */
+const asyncResults = new WeakMap<SessionEngine, Map<string, Record<string, unknown>>>();
 
 function asyncMap(context: ApiContext): Map<string, Record<string, unknown>> {
-  let map = asyncResults.get(context);
+  let map = asyncResults.get(context.engine);
   if (!map) {
-    map = new Map();
-    asyncResults.set(context, map);
+    const created = new Map<string, Record<string, unknown>>();
+    map = created;
+    asyncResults.set(context.engine, created);
+    context.engine.addHooks({
+      onTerminated: (session) => {
+        for (const [requestId, access] of created) {
+          if (access['id'] === session.id) created.delete(requestId);
+        }
+      },
+    });
   }
   return map;
+}
+
+/** Number of async creations whose connection URLs are still held in memory. */
+export function heldAsyncResults(engine: SessionEngine): number {
+  return asyncResults.get(engine)?.size ?? 0;
 }
 
 function bucketStart(date: Date, granularity: 'hour' | 'day' | 'week' | 'month'): Date {
@@ -216,12 +247,13 @@ export function sessionRoutes(): RouteDefinition[] {
       summary: 'Start a browser session',
       tag: TAG,
       scope: 'sessions:write',
+      conditionalScopes: CONFIG_SCOPES,
       sessionCreation: true,
       body: SessionConfigSchema.optional(),
       response: { schema: SessionCreateResponseSchema },
       handler: async ({ body, key, baseUrl, wsBaseUrl, raw }, context) => {
         const config: SessionConfig = body ?? {};
-        requireIdentityScope(config, key);
+        requireSessionConfigScopes(config, key);
         const session = await context.engine.create(config, { apiKeyId: key?.id ?? null, driver: config.browser?.driver });
         context.store.audit({ actor: key?.id, action: 'session.create', target: session.id, remoteAddress: raw.ip });
         return { data: mintSessionAccess(context, session, { baseUrl, wsBaseUrl }) };
@@ -234,12 +266,13 @@ export function sessionRoutes(): RouteDefinition[] {
       summary: 'Start a browser session without waiting for it',
       tag: TAG,
       scope: 'sessions:write',
+      conditionalScopes: CONFIG_SCOPES,
       sessionCreation: true,
       body: SessionConfigSchema.optional(),
       response: { schema: AsyncSessionCreateResponseSchema },
       handler: ({ body, key, baseUrl, wsBaseUrl, raw }, context) => {
         const config: SessionConfig = body ?? {};
-        requireIdentityScope(config, key);
+        requireSessionConfigScopes(config, key);
         if (config.session?.scoped_access?.active) {
           throw ApiError.badRequest('scoped_access is not accepted by async session creation; mint tokens once the session is running.');
         }
@@ -249,7 +282,10 @@ export function sessionRoutes(): RouteDefinition[] {
         context.store.audit({ actor: key?.id, action: 'session.create_async', target: session.id, remoteAddress: raw.ip });
         session.ready.then(
           (ready) => {
-            asyncMap(context).set(requestId, mintSessionAccess(context, ready, { baseUrl, wsBaseUrl }));
+            // Nothing is minted or kept for a session that is already going away.
+            if (context.engine.get(ready.id)?.phase === 'ready') {
+              asyncMap(context).set(requestId, mintSessionAccess(context, ready, { baseUrl, wsBaseUrl }));
+            }
             context.store.updateAsyncRequest(requestId, 'ready');
           },
           (error: unknown) => {
@@ -272,7 +308,7 @@ export function sessionRoutes(): RouteDefinition[] {
       tag: TAG,
       scope: 'sessions:read',
       response: { schema: AsyncSessionStatusResponseSchema },
-      handler: ({ params }, context) => {
+      handler: ({ params, key }, context) => {
         const request = context.store.getAsyncRequest(params['request_id'] ?? '');
         if (!request) throw ApiError.notFound('Async request not found.');
         const record = request.sessionId ? context.store.getSession(request.sessionId) : undefined;
@@ -294,9 +330,8 @@ export function sessionRoutes(): RouteDefinition[] {
           data['session'] = {
             session_id: record.id,
             status: record.status,
-            ...(status === 'ready' && access
-              ? { cdp_url: access['cdp_url'], live_view_url: access['live_view_url'] }
-              : {}),
+            // The connection URLs go to the key that asked for the session, or to one that could mint them.
+            ...(status === 'ready' ? visibleAccess(access, key, record.apiKeyId) : {}),
             ...(request.error ? { error: request.error } : {}),
             started_at: record.createdAt,
             ...(record.readyAt ? { completed_at: record.readyAt } : {}),
@@ -503,7 +538,8 @@ export function sessionRoutes(): RouteDefinition[] {
       path: '/v1/sessions/:session_id/pages',
       summary: 'List the pages of a session',
       tag: TAG,
-      scope: 'sessions:read',
+      // Titles and addresses of the open pages are what the session shows.
+      scope: 'sessions:view',
       response: { schema: SessionPagesResponseSchema },
       handler: async ({ params, baseUrl }, context) => {
         const session = context.engine.requireReady(params['session_id'] ?? '');
@@ -524,11 +560,22 @@ export function sessionRoutes(): RouteDefinition[] {
       summary: 'Mint session tokens',
       tag: TAG,
       scope: 'sessions:write',
+      conditionalScopes: TOKEN_SCOPES.map((scope) => ({
+        scope: TOKEN_SCOPE_ACCESS[scope],
+        when: `a \`${scope}\` token is minted for a session another key created`,
+      })),
       body: CreateSessionTokensSchema.optional(),
       response: { schema: SessionTokensCreateResponseSchema },
       handler: ({ params, body, key, raw, baseUrl, wsBaseUrl }, context) => {
-        const session = context.engine.requireReady(params['session_id'] ?? '');
+        const sessionId = params['session_id'] ?? '';
         const scopes: TokenScope[] = body?.scopes?.length ? [...new Set(body.scopes)] : [...TOKEN_SCOPES];
+        // A token is that much access to the session: the key that created the
+        // session already has it, any other key needs the matching scope.
+        const creator = context.store.getSession(sessionId)?.apiKeyId;
+        if (!key || !creator || creator !== key.id) {
+          for (const scope of scopes) requireScope(key, TOKEN_SCOPE_ACCESS[scope]);
+        }
+        const session = context.engine.requireReady(sessionId);
         const bases = { baseUrl, wsBaseUrl };
         const data: Record<string, unknown> = {};
         const tokens: Array<Record<string, unknown>> = [];

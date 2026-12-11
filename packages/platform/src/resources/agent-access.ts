@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { API_SCOPES, extractApiKey, hasScope, type ApiKeyService } from '../api/auth.js';
+import { GRANTABLE_SCOPES, extractApiKey, hasScope, type ApiKeyService } from '../api/auth.js';
 import { defineRoute, type RouteDefinition } from '../api/route.js';
 import { ApiError } from '../errors.js';
 import { SuccessResponseSchema } from '../schema/responses.js';
@@ -17,6 +17,11 @@ export interface AgentAccessOptions {
   requestTtlMs?: number;
   /** Requests that may be waiting at once. Defaults to 20. */
   maxPending?: number;
+  /**
+   * How long a request that was never approved (expired or denied) and the
+   * audit event of filing it are kept. Defaults to 24 hours.
+   */
+  retentionMs?: number;
   now?: () => number;
 }
 
@@ -34,8 +39,12 @@ export interface AgentAccessRecord {
   decidedBy: string | null;
 }
 
-/** Scopes granted when a request names none: enough to drive sessions, nothing administrative. */
-export const DEFAULT_AGENT_SCOPES = ['sessions:read', 'sessions:write', 'sessions:control', 'tools:use'];
+/**
+ * Scopes granted when a request names none: enough to drive sessions, nothing
+ * administrative. `sessions:cdp` includes `sessions:interact` and
+ * `sessions:view`; an agent that needs less asks for the narrower scope.
+ */
+export const DEFAULT_AGENT_SCOPES = ['sessions:read', 'sessions:write', 'sessions:cdp', 'tools:use'];
 
 // No vowels and no look-alike characters, so a code never spells a word and reads unambiguously.
 const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789';
@@ -80,6 +89,9 @@ function newUserCode(): string {
 export class AgentAccessService {
   private readonly requestTtlMs: number;
   private readonly maxPending: number;
+  private readonly retentionMs: number;
+  private readonly purgeIntervalMs: number;
+  private lastPurge = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
   private readonly undelivered = new Map<string, string>();
 
@@ -92,6 +104,9 @@ export class AgentAccessService {
   ) {
     this.requestTtlMs = options.requestTtlMs ?? 10 * 60_000;
     this.maxPending = options.maxPending ?? 20;
+    this.retentionMs = options.retentionMs ?? 24 * 3600_000;
+    // Often enough to keep the table small, rarely enough to cost nothing on a poll.
+    this.purgeIntervalMs = Math.min(60_000, this.retentionMs);
     this.now = options.now ?? Date.now;
     ensureAgentAccessSchema(db);
   }
@@ -116,9 +131,26 @@ export class AgentAccessService {
     };
   }
 
-  /** Requests nobody decided in time, and approvals that can no longer be collected, expire. */
+  /**
+   * Requests nobody decided in time expire, so a request holds one of the
+   * waiting slots until its expiry and no longer. Requests that never led to
+   * an API key are removed once they are older than the retention period,
+   * together with the audit events of filing them; grants and revoked grants
+   * are kept with theirs, they are the record of who was given access.
+   */
   private sweep(): void {
-    this.db.run("UPDATE agent_access_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", this.iso());
+    const now = this.iso();
+    this.db.run("UPDATE agent_access_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", now);
+    if (this.now() - this.lastPurge < this.purgeIntervalMs) return;
+    this.lastPurge = this.now();
+    const cutoff = this.iso(-this.retentionMs);
+    this.db.run(
+      "DELETE FROM agent_access_requests WHERE api_key_id IS NULL AND status IN ('expired', 'denied', 'revoked') AND COALESCE(decided_at, expires_at) < ?",
+      cutoff,
+    );
+    // What remains on record keeps the event that says where it was filed from.
+    const kept = new Set(this.db.all('SELECT id FROM agent_access_requests').map((row) => str(row.id)));
+    this.store.purgeAuditEvents('agent_access.request', cutoff, kept);
   }
 
   /** Approvals whose key was lost with the previous process cannot be completed. */
@@ -145,7 +177,7 @@ export class AgentAccessService {
   request(input: { agentName: string; description?: string | null; scopes?: string[] }): { record: AgentAccessRecord; pollToken: string } {
     this.sweep();
     const scopes = [...new Set(input.scopes?.length ? input.scopes : DEFAULT_AGENT_SCOPES)];
-    const unknown = scopes.find((scope) => !(API_SCOPES as readonly string[]).includes(scope));
+    const unknown = scopes.find((scope) => !GRANTABLE_SCOPES.includes(scope));
     if (unknown !== undefined) throw ApiError.badRequest(`Unknown scope: ${unknown}`);
     const pending = Number(this.db.get("SELECT COUNT(*) AS n FROM agent_access_requests WHERE status = 'pending'")?.n ?? 0);
     if (pending >= this.maxPending) throw ApiError.concurrencyLimited('Too many access requests are waiting for a decision.');
@@ -298,10 +330,15 @@ export function agentAccessRoutes(): RouteDefinition[] {
       path: '/v1/agent-access',
       summary: 'Ask for access as an agent; a person has to approve the request (no API key needed)',
       tag: TAG,
-      auth: 'custom',
+      // Public by design: this is how an agent without a key asks for one. Nothing
+      // is granted until a person approves the request with an API key.
+      auth: 'none',
+      // Few requests per address: each one asks for a person's attention and takes a waiting slot.
+      perAddressLimit: 'pairing',
       body: RequestSchema,
       response: {
-        description: 'Created (HTTP 201).',
+        status: 201,
+        description: 'Created.',
         schema: z.object({
           data: z.object({
             request_id: z.string(),
@@ -339,6 +376,8 @@ export function agentAccessRoutes(): RouteDefinition[] {
       summary: 'Poll the outcome of an access request with its poll token (Authorization: Bearer)',
       tag: TAG,
       auth: 'custom',
+      // The poll token is checked by the handler; guesses are limited by address.
+      perAddressLimit: 'general',
       query: z.object({ request_id: z.string().min(1).max(64) }),
       response: {
         schema: z.object({

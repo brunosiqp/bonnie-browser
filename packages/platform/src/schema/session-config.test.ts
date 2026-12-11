@@ -122,10 +122,10 @@ describe('chromium-proc launch arguments', () => {
     fullscreen: false,
   };
 
-  it('uses a private port, a dedicated profile directory and loopback only', () => {
+  it('uses a debugging pipe instead of a port, and a dedicated profile directory', () => {
     const args = buildChromiumArgs(base);
-    expect(args).toContain('--remote-debugging-port=0');
-    expect(args).toContain('--remote-debugging-address=127.0.0.1');
+    expect(args).toContain('--remote-debugging-pipe');
+    expect(args.some((arg) => arg.includes('remote-debugging-port') || arg.includes('remote-debugging-address'))).toBe(false);
     expect(args).toContain('--user-data-dir=/work/user-data');
     expect(args).toContain('--no-first-run');
     expect(args).toContain('--headless=new');

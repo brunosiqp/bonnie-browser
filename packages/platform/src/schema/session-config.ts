@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkNavigationUrl } from '../engine/navigation-policy.js';
 
 /**
  * The single session configuration schema. It is reused by session creation
@@ -50,7 +51,11 @@ export const ProxyConfigSchema = z
   });
 
 export const SessionSectionSchema = z.object({
-  initial_url: z.string().url().optional(),
+  initial_url: z
+    .string()
+    .url()
+    .refine((url) => checkNavigationUrl(url).ok, { message: 'initial_url must be an http, https, data or about:blank address.' })
+    .optional(),
   tags: z.array(z.string().min(1).max(200)).max(100).optional(),
   recording: toggle.optional(),
   proxy: ProxyConfigSchema.optional(),

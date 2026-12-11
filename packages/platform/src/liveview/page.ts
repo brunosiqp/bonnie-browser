@@ -107,13 +107,13 @@ export interface LiveViewPage {
 
 /**
  * Builds the page and its response headers.
- * @param frameAncestors values for the CSP `frame-ancestors` directive; the
- * page is meant to be embedded, access is gated by the token instead.
+ * @param frameAncestors values for the CSP `frame-ancestors` directive: the
+ * origins that may embed the page. Only the page's own origin by default.
  */
 export function renderLiveViewPage(
   nonce: string,
   host: string,
-  frameAncestors: string[] = ['*'],
+  frameAncestors: string[] = ["'self'"],
 ): LiveViewPage {
   // `host` is the already validated Host header; anything unexpected falls back to 'self' only.
   const socketSources = /^[a-z0-9.\-[\]:]+$/i.test(host) ? ` ws://${host} wss://${host}` : '';

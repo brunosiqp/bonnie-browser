@@ -18,7 +18,7 @@ A single debugging port on the main app would also expose the owner's personal t
 
 ## Decision
 
-- **`chromium-proc` (default for agent sessions):** every session is its own Chromium-family process with a dedicated user data directory and a private debugging port bound to `127.0.0.1`. The engine is resolved in this order: explicit path from settings, a Chromium build managed by Bonnie, Google Chrome, Microsoft Edge. The same driver runs inside the container image in server mode.
+- **`chromium-proc` (default for agent sessions):** every session is its own Chromium-family process with a dedicated user data directory. The platform talks to it over a debugging pipe (`--remote-debugging-pipe`), so the browser opens no debugging port; external access is only through the gateway, which shares the one pipe between clients. The engine is resolved in this order: explicit path from settings, a Chromium build managed by Bonnie, Google Chrome, Microsoft Edge. The same driver runs inside the container image in server mode.
 - **`electron-tab` (visible sessions inside the Bonnie window):** the session is a tab in a dedicated partition. Clients reach it only through the gateway, which attaches with the per-tab debugger API and exposes that single target.
 - Clients never talk to a browser directly. The gateway authenticates the token, routes to the right session, counts connections for the idle timeout and injects Bonnie events.
 

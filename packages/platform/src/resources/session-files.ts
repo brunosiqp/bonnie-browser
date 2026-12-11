@@ -7,7 +7,7 @@ import { ApiError } from '../errors.js';
 import { removeDir } from '../util/fs.js';
 import type { EventBus } from './event-bus.js';
 import { receiveForm } from './multipart.js';
-import { resolveInside, safeFileName } from './safe-path.js';
+import { normalizeRelativePath, resolveInside, safeFileName } from './safe-path.js';
 import type { VolumeService } from './volumes.js';
 import { createZip } from './zip.js';
 
@@ -106,8 +106,27 @@ export class SessionFileService {
       .catch(() => undefined);
   }
 
+  /**
+   * The directories of a session that a protocol client may name: where its
+   * downloads are confined to, and the directories files for its file inputs
+   * may come from, by the first segment of a session-relative path.
+   */
+  directories(session: ManagedSession): { downloadsDir: string; fileRoots: Record<string, string> } {
+    const downloadsDir = this.states.get(session.id)?.downloadsDir ?? this.ownDir(session.id);
+    const mount = this.volumes.mountOf(session.id);
+    return {
+      downloadsDir,
+      fileRoots: {
+        uploads: path.join(session.workDir, 'uploads'),
+        'agent-files': path.join(session.workDir, 'agent-files'),
+        downloads: downloadsDir,
+        ...(mount ? { volume: mount.dir } : {}),
+      },
+    };
+  }
+
   /** Moves a received file into the session's upload directory and returns where it is. */
-  async saveUpload(session: ManagedSession, tmpPath: string, fileName: string): Promise<{ path: string; name: string; size: number }> {
+  async saveUpload(session: ManagedSession, tmpPath: string, fileName: string): Promise<{ path: string; relativePath: string; name: string; size: number }> {
     const dir = path.join(session.workDir, 'uploads');
     await mkdir(dir, { recursive: true });
     const wanted = safeFileName(fileName, 'upload');
@@ -123,17 +142,17 @@ export class SessionFileService {
       await rm(tmpPath, { force: true }).catch(() => undefined);
       throw error;
     }
-    return { path: target, name, size: (await stat(target)).size };
+    return { path: target, relativePath: `uploads/${name}`, name, size: (await stat(target)).size };
   }
 
   /** A file of the volume mounted by the session. */
-  async volumeFile(sessionId: string, relative: string): Promise<{ path: string; name: string; size: number }> {
+  async volumeFile(sessionId: string, relative: string): Promise<{ path: string; relativePath: string; name: string; size: number }> {
     const mount = this.volumes.mountOf(sessionId);
     if (!mount) throw ApiError.badRequest('The session has no volume mounted.');
     const full = await resolveInside(mount.dir, relative);
     const info = await stat(full).catch(() => null);
     if (!info || !info.isFile()) throw ApiError.notFound('File not found in the volume.');
-    return { path: full, name: path.basename(full), size: info.size };
+    return { path: full, relativePath: `volume/${normalizeRelativePath(relative)}`, name: path.basename(full), size: info.size };
   }
 
   private async files(sessionId: string): Promise<Array<SessionFileInfo & { full: string }>> {
@@ -179,9 +198,10 @@ export function sessionFileRoutes(): RouteDefinition[] {
     defineRoute({
       method: 'POST',
       path: '/v1/sessions/:sessionId/uploads',
-      summary: 'Upload a file to a session (multipart/form-data: file or volume_path, optional selector of a file input)',
+      summary:
+        'Upload a file to a session (multipart/form-data: file or volume_path, optional selector of a file input). `file_path` is relative to the session and is what `DOM.setFileInputFiles` takes through the gateway',
       tag: TAG,
-      scope: 'sessions:control',
+      scope: 'sessions:interact',
       response: {
         schema: z.object({
           data: z.object({
@@ -202,7 +222,7 @@ export function sessionFileRoutes(): RouteDefinition[] {
           maxFileBytes: files.maxUploadBytes,
           fileField: 'file',
         });
-        let saved: { path: string; name: string; size: number };
+        let saved: { path: string; relativePath: string; name: string; size: number };
         if (form.file) {
           saved = await files.saveUpload(session, form.file.tmpPath, form.file.filename);
         } else if (form.fields['volume_path']) {
@@ -225,7 +245,8 @@ export function sessionFileRoutes(): RouteDefinition[] {
             status: 'success',
             message: selector ? 'File uploaded and attached to the file input.' : 'File uploaded.',
             file_name: saved.name,
-            file_path: saved.path,
+            // Relative to the session, never a location on the host.
+            file_path: saved.relativePath,
             size: saved.size,
             attached: Boolean(selector),
           },
@@ -238,7 +259,8 @@ export function sessionFileRoutes(): RouteDefinition[] {
       path: '/v1/sessions/:session_id/downloads',
       summary: 'Download every file the session downloaded, as a ZIP archive',
       tag: TAG,
-      scope: 'sessions:read',
+      // The files are what the session fetched: seeing them is seeing the session.
+      scope: 'sessions:view',
       response: { contentTypes: ['application/zip'] },
       handler: async ({ params, reply }, { resources, store }) => {
         const id = params['session_id'] ?? '';

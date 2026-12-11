@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ApiError } from '../../errors.js';
 import { CREDENTIAL_METHODS, CredentialSchema, LoginConfigSchema, type ApplicationRecord, type AuthFlowRecord, type IdentityRecord } from '../../identities/model.js';
 import { defineRoute, type ApiContext, type RouteDefinition } from '../route.js';
+import { SESSION_VIEW_CONDITION, requireSessionAccess } from '../session-scopes.js';
 
 const APPLICATIONS = 'Applications';
 const IDENTITIES = 'Identities';
@@ -296,6 +297,8 @@ export function identityRoutes(): RouteDefinition[] {
       summary: 'Start logging an identity in inside a running session',
       tag: IDENTITIES,
       scope: 'identities:write',
+      // The login is carried out in a session that already exists.
+      alsoRequires: ['sessions:interact'],
       body: z.object({ identity_id: z.string().min(1) }),
       handler: ({ params, body, key }, context) => {
         context.identities.startDynamicLogin(id(params, 'session_id'), body.identity_id, key?.id ?? null);
@@ -308,7 +311,12 @@ export function identityRoutes(): RouteDefinition[] {
       summary: 'State of the login running in a session',
       tag: IDENTITIES,
       scope: 'identities:read',
-      handler: ({ params }, context) => ({ data: dynamicState(context, id(params, 'session_id')) }),
+      // What a login is doing in a session is part of what that session shows.
+      conditionalScopes: SESSION_VIEW_CONDITION,
+      handler: ({ params, key }, context) => {
+        requireSessionAccess(context, key, id(params, 'session_id'), 'sessions:view');
+        return { data: dynamicState(context, id(params, 'session_id')) };
+      },
     }),
     defineRoute({
       method: 'POST',
@@ -316,6 +324,8 @@ export function identityRoutes(): RouteDefinition[] {
       summary: 'Deliver the code or approval a login is waiting for',
       tag: IDENTITIES,
       scope: 'identities:write',
+      // The code is typed into the session.
+      alsoRequires: ['sessions:interact'],
       body: z.object({ code: z.string().min(1).max(64).optional(), approved: z.boolean().optional() }),
       handler: ({ params, body }, context) => {
         const state = context.identities.dynamicLoginState(id(params, 'session_id'));
@@ -330,9 +340,11 @@ export function identityRoutes(): RouteDefinition[] {
       summary: 'Wait for the login in a session to finish and report the outcome',
       tag: IDENTITIES,
       scope: 'identities:write',
+      conditionalScopes: SESSION_VIEW_CONDITION,
       body: z.object({ timeout: z.number().min(0).max(600).optional() }).optional(),
-      handler: async ({ params, body }, context) => {
+      handler: async ({ params, body, key }, context) => {
         const sessionId = id(params, 'session_id');
+        requireSessionAccess(context, key, sessionId, 'sessions:view');
         if (!context.identities.dynamicLoginState(sessionId)) throw ApiError.notFound('No login was started in this session.');
         await context.identities.finishDynamicLogin(sessionId, (body?.timeout ?? 60) * 1000);
         return { data: dynamicState(context, sessionId) };

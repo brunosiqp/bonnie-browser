@@ -6,13 +6,16 @@ import {
   TaskScheduleSchema,
   TaskStepSchema,
   type SiteActionRecord,
+  type TaskDefinition,
   type TaskExecutionRecord,
   type TaskRecord,
+  type TaskStep,
   type TaskVersionRecord,
 } from '../../tasks/model.js';
 import type { RunOptions } from '../../tasks/service.js';
 import { requireScope } from '../auth.js';
 import { defineRoute, type ApiContext, type RouteDefinition } from '../route.js';
+import { SESSION_CONFIG_SCOPES, requireSessionConfigScopes } from '../session-scopes.js';
 
 const TASKS = 'Tasks';
 const TOOLS = 'Tools';
@@ -137,6 +140,59 @@ function runOptions(body: RunBody | undefined, apiKeyId: string | null): RunOpti
   };
 }
 
+type Key = { id: string; scopes: readonly string[] } | null;
+
+/** True when the steps, or a site action they call, run code written by the caller. */
+function runsCode(steps: readonly TaskStep[], context: ApiContext, seen = new Set<string>()): boolean {
+  return steps.some((step) => {
+    if (step.action === 'code') return true;
+    if (step.action === 'if') return runsCode(step.then, context, seen) || runsCode(step.else ?? [], context, seen);
+    if (step.action === 'for_each') return runsCode(step.steps, context, seen);
+    if (step.action === 'site_action') {
+      // Which host the action runs on is only known at run time: look at every action of that name.
+      return context.tasks.listSiteActions().some((action) => {
+        if (action.name !== step.name || seen.has(action.id)) return false;
+        seen.add(action.id);
+        return runsCode(action.steps, context, seen);
+      });
+    }
+    return false;
+  });
+}
+
+/** The definition a run of a stored task would use, when the task and the version exist. */
+function storedDefinition(context: ApiContext, reference: string, wanted?: number): TaskDefinition | undefined {
+  const found = context.tasks.get(reference);
+  const number = wanted ?? found?.deployedVersion ?? undefined;
+  if (!found || number === undefined) return undefined;
+  try {
+    return context.tasks.getVersion(found.id, number).definition;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Steps carried out in an existing session drive it; code steps are full control of it. */
+function requireSessionRunScopes(context: ApiContext, key: Key, steps: readonly TaskStep[] | undefined): void {
+  requireScope(key, 'sessions:interact');
+  if (steps && runsCode(steps, context)) requireScope(key, 'sessions:cdp');
+}
+
+/**
+ * What a run needs besides `tasks:run`: access to the session it is pointed
+ * at, or the scopes of everything the configuration of its own session uses.
+ */
+function requireRunScopes(context: ApiContext, key: Key, body: RunBody | undefined, definition: TaskDefinition | undefined): void {
+  if (body?.session_id) return requireSessionRunScopes(context, key, definition?.steps);
+  requireSessionConfigScopes(body?.session ?? definition?.session, key);
+}
+
+const RUN_SCOPES: NonNullable<RouteDefinition['conditionalScopes']> = [
+  { scope: 'sessions:interact', when: '`session_id` runs the task in an existing session' },
+  { scope: 'sessions:cdp', when: '`session_id` is given and the task has `code` steps' },
+  ...SESSION_CONFIG_SCOPES,
+];
+
 function versionParam(params: Record<string, string>): number {
   const raw = (params['taskVersion'] ?? '').replace(/^v/i, '');
   if (!/^\d{1,9}$/.test(raw) || Number(raw) < 1) throw ApiError.notFound('Task version not found.');
@@ -178,8 +234,13 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Create a task',
       tag: TASKS,
       scope: 'tasks:write',
+      conditionalScopes: SESSION_CONFIG_SCOPES,
       body: TaskCreateSchema,
-      handler: ({ body }, context) => ({ data: task(context.tasks.create(body)) }),
+      handler: ({ body, key }, context) => {
+        // The stored configuration starts sessions later, also on a schedule, with no key to check.
+        requireSessionConfigScopes(body.definition.session, key);
+        return { data: task(context.tasks.create(body)) };
+      },
     }),
     defineRoute({
       method: 'GET',
@@ -198,12 +259,17 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Run a stored task, or a definition sent with the request',
       tag: TASKS,
       scope: 'tasks:run',
+      conditionalScopes: RUN_SCOPES,
       body: AdHocRunSchema,
       handler: async ({ body, key }, context) => {
         const options = runOptions(body, key?.id ?? null);
-        if (body.definition) return settle(context, await context.tasks.runDefinition(body.definition, options), body.async);
+        if (body.definition) {
+          requireRunScopes(context, key, body, body.definition);
+          return settle(context, await context.tasks.runDefinition(body.definition, options), body.async);
+        }
         const reference = body.task_id ?? body.name;
         if (!reference) throw ApiError.badRequest('Send task_id, name or definition.');
+        requireRunScopes(context, key, body, storedDefinition(context, reference, body.version));
         return settle(context, await context.tasks.run(reference, { ...options, version: body.version }), body.async);
       },
     }),
@@ -213,9 +279,13 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Run the deployed version of a task, by name',
       tag: TASKS,
       scope: 'tasks:run',
+      conditionalScopes: RUN_SCOPES,
       body: RunSchema.optional(),
-      handler: async ({ params, body, key }, context) =>
-        settle(context, await context.tasks.run(params['taskName'] ?? '', runOptions(body, key?.id ?? null)), body?.async),
+      handler: async ({ params, body, key }, context) => {
+        const reference = params['taskName'] ?? '';
+        requireRunScopes(context, key, body, storedDefinition(context, reference));
+        return settle(context, await context.tasks.run(reference, runOptions(body, key?.id ?? null)), body?.async);
+      },
     }),
     defineRoute({
       method: 'GET',
@@ -231,8 +301,12 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Update a task',
       tag: TASKS,
       scope: 'tasks:write',
+      conditionalScopes: SESSION_CONFIG_SCOPES,
       body: TaskUpdateSchema,
-      handler: ({ params, body }, context) => ({ data: task(context.tasks.update(id(params), body)) }),
+      handler: ({ params, body, key }, context) => {
+        requireSessionConfigScopes(body.definition?.session, key);
+        return { data: task(context.tasks.update(id(params), body)) };
+      },
     }),
     defineRoute({
       method: 'DELETE',
@@ -286,8 +360,12 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Save the draft of a task',
       tag: TASKS,
       scope: 'tasks:write',
+      conditionalScopes: SESSION_CONFIG_SCOPES,
       body: z.object({ definition: TaskDefinitionSchema }),
-      handler: ({ params, body }, context) => ({ data: task(context.tasks.saveDraft(id(params), body.definition)) }),
+      handler: ({ params, body, key }, context) => {
+        requireSessionConfigScopes(body.definition.session, key);
+        return { data: task(context.tasks.saveDraft(id(params), body.definition)) };
+      },
     }),
     defineRoute({
       method: 'POST',
@@ -340,13 +418,17 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Run a specific version of a task',
       tag: TASKS,
       scope: 'tasks:run',
+      conditionalScopes: RUN_SCOPES,
       body: RunSchema.optional(),
-      handler: async ({ params, body, key }, context) =>
-        settle(
+      handler: async ({ params, body, key }, context) => {
+        const wanted = versionParam(params);
+        requireRunScopes(context, key, body, storedDefinition(context, id(params), wanted));
+        return settle(
           context,
-          await context.tasks.run(id(params), { ...runOptions(body, key?.id ?? null), version: versionParam(params) }),
+          await context.tasks.run(id(params), { ...runOptions(body, key?.id ?? null), version: wanted }),
           body?.async,
-        ),
+        );
+      },
     }),
     defineRoute({
       method: 'DELETE',
@@ -366,8 +448,10 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Start a run of a task and answer with its id',
       tag: TASKS,
       scope: 'tasks:run',
+      conditionalScopes: RUN_SCOPES,
       body: RunSchema.optional(),
       handler: async ({ params, body, key }, context) => {
+        requireRunScopes(context, key, body, storedDefinition(context, id(params)));
         const started = await context.tasks.run(id(params), runOptions(body, key?.id ?? null));
         started.done.catch(() => undefined);
         return { data: { runId: started.executionId, status: 'running' } };
@@ -394,10 +478,12 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Run JavaScript in a restricted sandbox with a `page` bound to a session',
       tag: TOOLS,
       scope: 'tools:use',
+      conditionalScopes: [{ scope: 'sessions:cdp', when: '`sessionId` runs the code in an existing session' }],
       query: z.object({ sessionId: z.string().optional() }),
       body: ExecuteCodeSchema,
       handler: async ({ query, body, key }, context) => {
-        if (query.sessionId) requireScope(key, 'sessions:control');
+        // Code written by the caller, bound to a page of the session: full control of it.
+        if (query.sessionId) requireScope(key, 'sessions:cdp');
         const result = await context.tasks.executeCode({
           code: body.code,
           input: body.input,
@@ -466,11 +552,16 @@ export function taskRoutes(): RouteDefinition[] {
       summary: 'Run a site action in a session that is on the site',
       tag: SITE_ACTIONS,
       scope: 'tasks:run',
+      // The session is always an existing one here.
+      alsoRequires: ['sessions:interact'],
+      conditionalScopes: [{ scope: 'sessions:cdp', when: 'the action has `code` steps' }],
       query: z.object({ sessionId: z.string().min(1) }),
       body: z.object({ params: z.record(z.string(), z.unknown()).optional() }).optional(),
-      handler: async ({ params, query, body }, context) => ({
-        data: execution(await context.tasks.runSiteAction(params['actionId'] ?? '', query.sessionId, body?.params)),
-      }),
+      handler: async ({ params, query, body, key }, context) => {
+        const actionId = params['actionId'] ?? '';
+        requireSessionRunScopes(context, key, context.tasks.getSiteAction(actionId)?.steps);
+        return { data: execution(await context.tasks.runSiteAction(actionId, query.sessionId, body?.params)) };
+      },
     }),
   ];
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SessionConfigSchema } from '../schema/session-config.js';
 import { ErrorResponseSchema } from '../schema/responses.js';
-import { API_SCOPES, PRIMARY_KEY_HEADER } from './auth.js';
+import { API_SCOPES, LEGACY_SCOPES, PRIMARY_KEY_HEADER } from './auth.js';
 import type { RouteDefinition } from './route.js';
 
 type JsonObject = Record<string, unknown>;
@@ -70,13 +70,23 @@ export function buildOpenApiDocument(routes: RouteDefinition[], info: { version:
         .replace(/[^A-Za-z0-9]+(.)?/g, (_, next: string | undefined) => (next ? next.toUpperCase() : ''))}`,
       security: auth === 'key' ? [{ api_key_header: [] }, { bearer: [] }] : [],
     };
+    const required = [...(route.scope ? [route.scope] : []), ...(route.alsoRequires ?? [])];
+    const conditional = route.conditionalScopes ?? [];
     if (route.scope) operation['x-required-scope'] = route.scope;
+    if (required.length > 1) operation['x-required-scopes'] = required;
+    if (conditional.length) operation['x-conditional-scopes'] = conditional.map((entry) => ({ scope: entry.scope, when: entry.when }));
+    const access: string[] = [];
+    if (required.length) {
+      access.push(`Requires the ${required.map((scope) => `\`${scope}\``).join(' and ')} scope${required.length > 1 ? 's' : ''}.`);
+    }
+    for (const entry of conditional) access.push(`Also requires \`${entry.scope}\` when ${entry.when}.`);
+    if (access.length) operation['description'] = access.join(' ');
     const parameters = [...pathParameters(route.path), ...queryParameters(route.query)];
     if (parameters.length) operation['parameters'] = parameters;
     if (route.body) {
       const schema = toJsonSchema(route.body);
-      const required = Array.isArray(schema['required']) && (schema['required'] as unknown[]).length > 0;
-      operation['requestBody'] = { required, content: { 'application/json': { schema } } };
+      const bodyRequired = Array.isArray(schema['required']) && (schema['required'] as unknown[]).length > 0;
+      operation['requestBody'] = { required: bodyRequired, content: { 'application/json': { schema } } };
     }
 
     const success: JsonObject = { description: route.response?.description ?? 'Success.' };
@@ -87,11 +97,19 @@ export function buildOpenApiDocument(routes: RouteDefinition[], info: { version:
     }
     if (Object.keys(content).length) success['content'] = content;
 
-    const responses: Record<string, JsonObject> = { '200': success };
+    const responses: Record<string, JsonObject> = { [String(route.response?.status ?? 200)]: success };
     if (route.body || route.query) responses['400'] = errorResponse('Invalid request.');
-    if (auth !== 'none') {
+    if (auth === 'key') {
+      responses['401'] = errorResponse('Missing or invalid API key.');
+      responses['403'] = errorResponse(
+        `Host or origin not allowed, or the API key lacks ${required.length > 1 ? 'one of the required scopes' : 'the required scope'}` +
+          ` (${[...required, ...conditional.map((entry) => entry.scope)].map((scope) => `\`${scope}\``).join(', ')}).`,
+      );
+    } else if (auth === 'custom') {
       responses['401'] = errorResponse('Missing or invalid credential.');
-      responses['403'] = errorResponse('Host or origin not allowed, or the credential lacks the required scope.');
+      responses['403'] = errorResponse('Host or origin not allowed, or the credential does not grant this access.');
+    } else {
+      responses['403'] = errorResponse('Host or origin not allowed.');
     }
     if (route.path.includes(':')) responses['404'] = errorResponse('Not found.');
     if (auth === 'key') {
@@ -140,5 +158,7 @@ export function buildOpenApiDocument(routes: RouteDefinition[], info: { version:
       },
     },
     'x-api-key-scopes': [...API_SCOPES, '*'],
+    // Still honoured on keys issued by 1.0.0; no route asks for them.
+    'x-legacy-api-key-scopes': [...LEGACY_SCOPES],
   };
 }

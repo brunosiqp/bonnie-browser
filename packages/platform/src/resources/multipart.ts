@@ -17,7 +17,10 @@ export interface ReceivedFile {
 
 export interface ReceivedForm {
   fields: Record<string, string>;
+  /** The first file of the form. */
   file: ReceivedFile | null;
+  /** Every accepted file, in the order of the form. */
+  files: ReceivedFile[];
   discard(): Promise<void>;
 }
 
@@ -53,38 +56,47 @@ export async function writeCapped(source: Readable, target: string, maxBytes: nu
   return size;
 }
 
+/** True when the request is `multipart/form-data` and the multipart reader is available. */
+export function isMultipartRequest(request: FastifyRequest): boolean {
+  return (request as FastifyRequest & { isMultipart?: () => boolean }).isMultipart?.() === true;
+}
+
 /**
- * Reads a `multipart/form-data` request with at most one file. The file is
- * streamed to `tmpDir`, never held in memory.
+ * Reads a `multipart/form-data` request with at most `maxFiles` files (one by
+ * default). The files are streamed to `tmpDir`, never held in memory. Files
+ * beyond the limit, and files in another field than `fileField`, are skipped.
  */
 export async function receiveForm(
   request: FastifyRequest,
-  options: { tmpDir: string; maxFileBytes: number; fileField?: string },
+  options: { tmpDir: string; maxFileBytes: number; fileField?: string; maxFiles?: number },
 ): Promise<ReceivedForm> {
   const multipart = request as FastifyRequest & {
-    isMultipart?: () => boolean;
     parts: (options: { limits: Record<string, number> }) => AsyncIterable<Part>;
   };
-  if (!multipart.isMultipart?.()) throw ApiError.badRequest('The request must be multipart/form-data.');
+  if (!isMultipartRequest(request)) throw ApiError.badRequest('The request must be multipart/form-data.');
+  const maxFiles = Math.max(1, options.maxFiles ?? 1);
   const fields: Record<string, string> = {};
-  let file: ReceivedFile | null = null;
+  const files: ReceivedFile[] = [];
   const discard = async (): Promise<void> => {
-    if (file) await rm(file.tmpPath, { force: true }).catch(() => undefined);
+    await Promise.all(files.map((file) => rm(file.tmpPath, { force: true }).catch(() => undefined)));
   };
+  const tooLarge = (): ApiError => new ApiError(413, `The file is larger than the limit of ${options.maxFileBytes} bytes.`);
   try {
     const parts = multipart.parts({
-      limits: { fileSize: options.maxFileBytes, files: 1, fields: 20, fieldSize: 64 * 1024 },
+      limits: { fileSize: options.maxFileBytes, files: maxFiles, fields: 20, fieldSize: 64 * 1024 },
     });
     for await (const part of parts) {
       if (part.type === 'file' && part.file) {
-        if (file || (options.fileField && part.fieldname !== options.fileField)) {
+        if (files.length >= maxFiles || (options.fileField && part.fieldname !== options.fileField)) {
           part.file.resume();
           continue;
         }
         const tmpPath = path.join(options.tmpDir, randomUUID());
-        const size = await writeCapped(part.file, tmpPath, options.maxFileBytes);
-        file = { tmpPath, filename: part.filename ?? '', mimetype: part.mimetype ?? 'application/octet-stream', size };
-        if (part.file.truncated) throw new ApiError(413, `The file is larger than the limit of ${options.maxFileBytes} bytes.`);
+        // Listed before it is written, so a failure half way removes it too.
+        const file: ReceivedFile = { tmpPath, filename: part.filename ?? '', mimetype: part.mimetype ?? 'application/octet-stream', size: 0 };
+        files.push(file);
+        file.size = await writeCapped(part.file, tmpPath, options.maxFileBytes);
+        if (part.file.truncated) throw tooLarge();
       } else if (part.type === 'field' && typeof part.value === 'string') {
         fields[part.fieldname] = part.value;
       }
@@ -92,9 +104,10 @@ export async function receiveForm(
   } catch (error) {
     await discard();
     if (error instanceof ApiError) throw error;
-    const status = (error as { statusCode?: number }).statusCode;
-    if (status === 413) throw new ApiError(413, `The file is larger than the limit of ${options.maxFileBytes} bytes.`);
+    const { statusCode: status, code } = error as { statusCode?: number; code?: string };
+    if (code === 'FST_FILES_LIMIT') throw new ApiError(413, `The form carries more than ${maxFiles} file${maxFiles === 1 ? '' : 's'}.`);
+    if (status === 413) throw tooLarge();
     throw ApiError.badRequest('The multipart body could not be read.');
   }
-  return { fields, file, discard };
+  return { fields, file: files[0] ?? null, files, discard };
 }

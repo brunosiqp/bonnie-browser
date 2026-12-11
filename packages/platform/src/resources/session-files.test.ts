@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { resolveSessionFile } from '../gateway/cdp-policy.js';
 import type { Platform } from '../platform.js';
 import { AUTH, createHarness, multipartForm, waitFor } from '../testing/harness.js';
 import type { PlatformEvent } from './event-bus.js';
@@ -60,19 +61,26 @@ describe('zip archives', () => {
 
 describe('session uploads', () => {
   it('stores an uploaded file in the session and attaches it to a file input', async () => {
-    const { platform, driver } = harness.open();
+    const { platform, driver, dataDir } = harness.open();
     const session = await platform.engine.create({});
 
     const plain = await upload(platform, session.id, {}, { filename: 'report.pdf', data: 'PDF' });
     expect(plain.status).toBe(200);
     expect(plain.body.data).toMatchObject({ status: 'success', file_name: 'report.pdf', size: 3, attached: false });
-    expect(plain.body.data.file_path.startsWith(session.workDir)).toBe(true);
-    expect(readFileSync(plain.body.data.file_path, 'utf8')).toBe('PDF');
+    // The reply names the file relative to the session; no location on the host leaves the platform.
+    expect(plain.body.data.file_path).toBe('uploads/report.pdf');
+    expect(JSON.stringify(plain.body)).not.toContain(dataDir);
+    expect(JSON.stringify(plain.body)).not.toContain(JSON.stringify(dataDir).slice(1, -1));
+    expect(readFileSync(path.join(session.workDir, 'uploads', 'report.pdf'), 'utf8')).toBe('PDF');
 
     const attached = await upload(platform, session.id, { selector: '#resume' }, { filename: 'report.pdf', data: 'PDF2' });
-    expect(attached.body.data).toMatchObject({ file_name: 'report-1.pdf', attached: true });
+    expect(attached.body.data).toMatchObject({ file_name: 'report-1.pdf', file_path: 'uploads/report-1.pdf', attached: true });
     const command = driver.sent('DOM.setFileInputFiles')[0];
-    expect(command?.params).toEqual({ nodeId: 7, files: [attached.body.data.file_path] });
+    expect(command?.params).toEqual({ nodeId: 7, files: [path.join(session.workDir, 'uploads', 'report-1.pdf')] });
+    // The relative path is what a protocol client hands to the gateway for the same file.
+    expect(resolveSessionFile(attached.body.data.file_path, platform.resources.files.directories(session).fileRoots)).toBe(
+      realpathSync.native(path.join(session.workDir, 'uploads', 'report-1.pdf')),
+    );
 
     expect((await upload(platform, session.id, { selector: '#missing' }, { filename: 'x.txt', data: 'x' })).status).toBe(404);
     expect((await upload(platform, session.id, {})).status).toBe(400);
@@ -84,7 +92,9 @@ describe('session uploads', () => {
     for (const filename of ['..\\..\\evil.txt', '../../evil.txt', 'C:\\evil.txt']) {
       const response = await upload(platform, session.id, {}, { filename, data: 'x' });
       expect(response.status, filename).toBe(200);
-      expect(path.dirname(response.body.data.file_path)).toBe(path.join(session.workDir, 'uploads'));
+      expect(response.body.data.file_path).toBe(`uploads/${response.body.data.file_name}`);
+      expect(response.body.data.file_name).toMatch(/^evil(-\d+)?\.txt$/);
+      expect(existsSync(path.join(session.workDir, 'uploads', response.body.data.file_name))).toBe(true);
     }
   });
 
@@ -96,7 +106,10 @@ describe('session uploads', () => {
     const session = await platform.engine.create({ browser: { volume: { id: volume.id, read_only: true } } });
 
     const attached = await upload(platform, session.id, { volume_path: 'cv.pdf', selector: 'input[type=file]' });
-    expect(attached.body.data).toMatchObject({ file_name: 'cv.pdf', attached: true });
+    expect(attached.body.data).toMatchObject({ file_name: 'cv.pdf', file_path: 'volume/cv.pdf', attached: true });
+    expect(resolveSessionFile('volume/cv.pdf', platform.resources.files.directories(session).fileRoots)).toBe(
+      realpathSync.native(path.join(platform.resources.volumes.dir(volume.id), 'cv.pdf')),
+    );
     expect(driver.sent('DOM.setFileInputFiles')[0]?.params['files']).toEqual([path.join(platform.resources.volumes.dir(volume.id), 'cv.pdf')]);
     expect((await upload(platform, session.id, { volume_path: '../../outside.txt' })).status).toBe(400);
     expect((await upload(platform, session.id, { volume_path: 'missing.pdf' })).status).toBe(404);
@@ -160,6 +173,19 @@ describe('session downloads', () => {
       return answer.headers['x-file-count'] === '1' ? answer : null;
     });
     expect(readZip(response.rawPayload).map((entry) => entry.name)).toEqual(['fresh.txt']);
+  });
+
+  it('hands the downloaded files to keys that may see the session, not to keys that may only list sessions', async () => {
+    const { platform } = harness.open({
+      apiKeys: ['test-key', { key: 'lister', scopes: ['sessions:read', 'sessions:write'] }, { key: 'viewer', scopes: ['sessions:view'] }],
+    });
+    const session = await platform.engine.create({});
+    const as = (key: string) =>
+      platform.app.inject({ method: 'GET', url: `/v1/sessions/${session.id}/downloads`, headers: { ...AUTH, 'bonnie-api-key': key } });
+    const refused = await as('lister');
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error.message).toBe('The API key does not grant sessions:view.');
+    expect((await as('viewer')).statusCode).toBe(200);
   });
 
   it('answers an empty archive, 404 for unknown sessions and 413 past the size limit', async () => {

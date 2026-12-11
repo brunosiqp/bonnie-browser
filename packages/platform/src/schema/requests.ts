@@ -3,6 +3,16 @@ import { z } from 'zod';
 export const TOKEN_SCOPES = ['live_view_read_only', 'live_view', 'cdp'] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
 
+/**
+ * The API key scope that covers what a session token of each scope allows. A
+ * key needs it to mint such a token for a session it did not create.
+ */
+export const TOKEN_SCOPE_ACCESS = {
+  live_view_read_only: 'sessions:view',
+  live_view: 'sessions:interact',
+  cdp: 'sessions:cdp',
+} as const satisfies Record<TokenScope, string>;
+
 const csv = z
   .string()
   .optional()

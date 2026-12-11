@@ -5,7 +5,38 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { CdpTransport, DriverSession, SessionDriver } from '../engine/driver.js';
 import { MIGRATIONS } from '../store/migrations.js';
-import { createPlatform, type Platform, type PlatformOptions } from '../platform.js';
+import { PLATFORM_VERSION, createPlatform, type Platform, type PlatformOptions } from '../platform.js';
+import { RateLimiter } from './rate-limit.js';
+import type { ApiContext, RouteDefinition } from './route.js';
+import { allRoutes, assertRouteScopes, buildApiServer, type ApiServerOptions } from './server.js';
+
+/** The pieces of a platform a second API server can be built on. */
+function contextOf(platform: Platform): ApiContext {
+  return {
+    store: platform.store,
+    engine: platform.engine,
+    tokens: platform.tokens,
+    apiKeys: platform.apiKeys,
+    gateway: platform.gateway,
+    liveView: platform.liveView,
+    recordings: platform.recordings,
+    resources: platform.resources,
+    llm: platform.llm,
+    identities: platform.identities,
+    agent: platform.agent,
+    tasks: platform.tasks,
+    version: PLATFORM_VERSION,
+    routes: allRoutes(),
+  };
+}
+
+function serverOptions(): ApiServerOptions {
+  return {
+    originPolicy: { allowedHosts: [], allowedOrigins: [] },
+    requestLimiter: new RateLimiter('requests', 1000, 60_000),
+    sessionLimiter: new RateLimiter('session-creation', 1000, 60_000),
+  };
+}
 
 /**
  * A driver without a browser: it answers protocol commands with canned
@@ -196,6 +227,44 @@ describe('REST API (no browser)', () => {
       expect(unconfigured.statusCode).toBe(401);
     });
 
+    it('always accepts anchor-api-key as another name of the key header', async () => {
+      // No compatibility header is configured here: the alias is built in.
+      const { platform } = open({ compatKeyHeaders: [] });
+      const listed = await platform.app.inject({ method: 'GET', url: '/v1/sessions', headers: { host: HOST, 'anchor-api-key': 'test-key' } });
+      expect(listed.statusCode).toBe(200);
+      const wrong = await platform.app.inject({ method: 'GET', url: '/v1/sessions', headers: { host: HOST, 'anchor-api-key': 'nope' } });
+      expect(wrong.statusCode).toBe(401);
+      // Scopes apply whatever the header is called.
+      const limited = { host: HOST, 'anchor-api-key': 'reader-key' };
+      expect((await platform.app.inject({ method: 'GET', url: '/v1/sessions', headers: limited })).statusCode).toBe(200);
+      expect((await platform.app.inject({ method: 'POST', url: '/v1/sessions', headers: limited, payload: {} })).statusCode).toBe(403);
+      // The gateway reads the same headers.
+      const gateway = await platform.app.inject({ method: 'GET', url: '/cdp/missing/json/version', headers: { host: HOST, 'anchor-api-key': 'test-key' } });
+      expect(gateway.statusCode).toBe(404);
+    });
+
+    it('names both key headers in the default preflight answer', async () => {
+      const { platform } = open({ allowedOrigins: ['https://app.example'] });
+      const preflight = await platform.app.inject({
+        method: 'OPTIONS',
+        url: '/v1/sessions',
+        headers: { host: HOST, origin: 'https://app.example', 'access-control-request-method': 'GET' },
+      });
+      expect(preflight.statusCode).toBe(204);
+      expect(preflight.headers['access-control-allow-headers']).toBe('content-type, authorization, bonnie-api-key, anchor-api-key');
+      const asked = await platform.app.inject({
+        method: 'OPTIONS',
+        url: '/v1/sessions',
+        headers: {
+          host: HOST,
+          origin: 'https://app.example',
+          'access-control-request-method': 'GET',
+          'access-control-request-headers': 'anchor-api-key',
+        },
+      });
+      expect(asked.headers['access-control-allow-headers']).toBe('anchor-api-key');
+    });
+
     it('enforces key scopes', async () => {
       const { platform } = open();
       const headers = { host: HOST, 'bonnie-api-key': 'reader-key' };
@@ -209,7 +278,7 @@ describe('REST API (no browser)', () => {
     it('keeps health public and answers 404 in the same format', async () => {
       const { platform } = open();
       const health = await platform.app.inject({ method: 'GET', url: '/health', headers: { host: HOST } });
-      expect(health.json()).toEqual({ status: 'ok', version: '1.0.0' });
+      expect(health.json()).toEqual({ status: 'ok', version: '1.0.1' });
       const missing = await platform.app.inject({ method: 'GET', url: '/v1/nope', headers: auth });
       expect(missing.statusCode).toBe(404);
       expect(missing.json().error.code).toBe(404);
@@ -340,15 +409,38 @@ describe('REST API (no browser)', () => {
       });
       expect(badIps.statusCode).toBe(400);
 
-      // Gateway discovery documents point back at the gateway and keep the credential.
-      const version = await platform.app.inject({
+      // Gateway discovery documents point back at the gateway. An API key is read from a header only,
+      // and the WebSocket URL carries a session token of this session instead of the key.
+      const keyInQuery = await platform.app.inject({
         method: 'GET',
         url: `/cdp/${id}/json/version/?apiKey=test-key`,
         headers: { host: HOST },
       });
-      expect(version.json().webSocketDebuggerUrl).toBe(`ws://${HOST}/cdp/${id}/devtools/browser/abc?apiKey=test-key`);
+      expect(keyInQuery.statusCode).toBe(401);
+      expect(keyInQuery.body).not.toContain('test-key');
+      const version = await platform.app.inject({ method: 'GET', url: `/cdp/${id}/json/version/`, headers: auth });
+      expect(version.statusCode).toBe(200);
+      expect(version.body).not.toContain('test-key');
+      const debuggerUrl = new URL(version.json().webSocketDebuggerUrl);
+      expect(`${debuggerUrl.origin}${debuggerUrl.pathname}`).toBe(`ws://${HOST}/cdp/${id}/devtools/browser/abc`);
+      expect([...debuggerUrl.searchParams.keys()]).toEqual(['token']);
+      const discoveryToken = String(debuggerUrl.searchParams.get('token'));
+      expect(discoveryToken).toMatch(/^st_/);
+      // The token is short-lived, good for a protocol connection to this session and nothing else.
+      const check = platform.tokens.verify(discoveryToken, { sessionId: id, scopes: ['cdp'], remoteAddress: '127.0.0.1', consume: false });
+      expect(check.ok).toBe(true);
+      if (check.ok) {
+        expect(Date.parse(check.token.expiresAt) - Date.now()).toBeLessThanOrEqual(300_000);
+        expect(check.token.allowedIps).toEqual(['127.0.0.1']);
+      }
+      expect(platform.tokens.verify(discoveryToken, { sessionId: id, scopes: ['live_view'], remoteAddress: '127.0.0.1', consume: false }).ok).toBe(false);
+      expect(platform.tokens.verify(discoveryToken, { sessionId: id, scopes: ['cdp'], remoteAddress: '203.0.113.9', consume: false }).ok).toBe(false);
+      // A caller that came with a session token gets that token back, not a new one.
+      const withToken = await platform.app.inject({ method: 'GET', url: `/cdp/${id}/json/version?token=${discoveryToken}`, headers: { host: HOST } });
+      expect(withToken.json().webSocketDebuggerUrl).toBe(`ws://${HOST}/cdp/${id}/devtools/browser/abc?token=${discoveryToken}`);
       const list = await platform.app.inject({ method: 'GET', url: `/cdp/${id}/json/list`, headers: auth });
-      expect(list.json()[0].webSocketDebuggerUrl).toBe(`ws://${HOST}/cdp/${id}/devtools/page/page-1`);
+      expect(list.json()[0].webSocketDebuggerUrl).toMatch(new RegExp(`^ws://${HOST}/cdp/${id}/devtools/page/page-1\\?token=st_`));
+      expect(list.body).not.toContain('test-key');
       expect(list.json()[0].devtoolsFrontendUrl).toBeUndefined();
       const denied = await platform.app.inject({ method: 'GET', url: `/cdp/${id}/json/version`, headers: { host: HOST } });
       expect(denied.statusCode).toBe(401);
@@ -360,14 +452,14 @@ describe('REST API (no browser)', () => {
       });
       expect(wrongScope.statusCode).toBe(403);
 
-      // Live view page: token required, strict CSP, embeddable.
+      // Live view page: token required, strict CSP, framed by the platform's own origin only.
       const live = await platform.app.inject({ method: 'GET', url: `/live/${id}?token=${viewToken}`, headers: { host: HOST } });
       expect(live.statusCode).toBe(200);
       const csp = String(live.headers['content-security-policy']);
       expect(csp).toContain("default-src 'none'");
       expect(csp).toMatch(/script-src 'nonce-[A-Za-z0-9+/=]+'/);
       expect(csp).not.toContain('unsafe-inline');
-      expect(csp).toContain('frame-ancestors');
+      expect(csp.split('; ')).toContain("frame-ancestors 'self'");
       expect(live.headers['x-frame-options']).toBeUndefined();
       expect(live.body).not.toContain(String(viewToken));
       expect((await platform.app.inject({ method: 'GET', url: `/live/${id}`, headers: { host: HOST } })).statusCode).toBe(401);
@@ -448,6 +540,109 @@ describe('REST API (no browser)', () => {
     });
   });
 
+  describe('trailing slashes', () => {
+    it('treats a path with a trailing slash as the same route', async () => {
+      const { platform } = open();
+      const created = await platform.app.inject({ method: 'POST', url: '/v1/sessions/', headers: auth, payload: {} });
+      expect(created.statusCode).toBe(200);
+      const id: string = created.json().data.id;
+
+      const plain = await platform.app.inject({ method: 'GET', url: '/v1/sessions', headers: auth });
+      const slashed = await platform.app.inject({ method: 'GET', url: '/v1/sessions/', headers: auth });
+      expect(slashed.statusCode).toBe(200);
+      expect(slashed.json()).toEqual(plain.json());
+      expect(slashed.json().data.total).toBe(1);
+      const withQuery = await platform.app.inject({ method: 'GET', url: '/v1/sessions/?limit=10&status=ready', headers: auth });
+      expect(withQuery.json().data.total).toBe(1);
+
+      for (const url of [`/v1/sessions/${id}/`, `/v1/sessions/${id}/tags/`, '/v1/sessions/all/status/', '/v1/profiles/', '/health/']) {
+        expect((await platform.app.inject({ method: 'GET', url, headers: auth })).statusCode, url).toBe(200);
+      }
+      // Authentication and scopes are the ones of the route, slash or not.
+      expect((await platform.app.inject({ method: 'GET', url: '/v1/sessions/', headers: { host: HOST } })).statusCode).toBe(401);
+      const reader = { host: HOST, 'bonnie-api-key': 'reader-key' };
+      expect((await platform.app.inject({ method: 'GET', url: '/v1/sessions/', headers: reader })).statusCode).toBe(200);
+      expect((await platform.app.inject({ method: 'POST', url: '/v1/sessions/', headers: reader, payload: {} })).statusCode).toBe(403);
+      expect((await platform.app.inject({ method: 'GET', url: '/v1/profiles/', headers: reader })).statusCode).toBe(403);
+      // A session that does not exist is still a 404 of its own.
+      const missing = await platform.app.inject({ method: 'GET', url: '/v1/sessions/nope/', headers: auth });
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json().error.message).toBe('Session not found.');
+    });
+  });
+
+  describe('deny by default', () => {
+    const route = (extra: Partial<RouteDefinition>): RouteDefinition => ({
+      method: 'GET',
+      path: '/v1/probe',
+      summary: 'Probe',
+      tag: 'Test',
+      handler: () => ({ ok: true }),
+      ...extra,
+    });
+
+    it('refuses to start when a key route declares no scope', () => {
+      expect(() => assertRouteScopes([route({})])).toThrow('Route GET /v1/probe declares no scope.');
+      expect(() => assertRouteScopes([route({ auth: 'key' })])).toThrow(/declares no scope/);
+      expect(() => assertRouteScopes([route({ scope: 'sessions:read' })])).not.toThrow();
+      expect(() => assertRouteScopes([route({ auth: 'none' }), route({ auth: 'custom' })])).not.toThrow();
+      // A scope nobody can hold would lock the route for everyone but `*`; a scope on a public route would be a lie.
+      expect(() => assertRouteScopes([route({ scope: 'sessions:control' as never })])).toThrow(/unknown scope: sessions:control/);
+      expect(() => assertRouteScopes([route({ scope: 'sessions:read', alsoRequires: ['nope:read' as never] })])).toThrow(/unknown scope: nope:read/);
+      expect(() => assertRouteScopes([route({ auth: 'none', scope: 'sessions:read' })])).toThrow(/does not authenticate with an API key/);
+      expect(() => assertRouteScopes(allRoutes())).not.toThrow();
+    });
+
+    it('does not build a server around a route without a scope', () => {
+      const { platform } = open();
+      const context = { ...contextOf(platform), routes: [...allRoutes(), route({})] };
+      expect(() => buildApiServer(context, serverOptions())).toThrow(/GET \/v1\/probe declares no scope/);
+    });
+
+    it('answers 403 when a route that takes a key reaches the server without a scope', async () => {
+      const { platform } = open();
+      const app = buildApiServer({ ...contextOf(platform), routes: allRoutes() }, serverOptions());
+      // Registered straight on the server, past the start-up check.
+      app.get('/v1/unscoped', async () => ({ leaked: true }));
+      app.get('/v1/unscoped-definition', { config: { definition: route({ path: '/v1/unscoped-definition' }) } }, async () => ({ leaked: true }));
+      try {
+        for (const url of ['/v1/unscoped', '/v1/unscoped-definition']) {
+          const anonymous = await app.inject({ method: 'GET', url, headers: { host: HOST } });
+          expect(anonymous.statusCode, url).toBe(401);
+          for (const key of ['test-key', 'reader-key']) {
+            const response = await app.inject({ method: 'GET', url, headers: { host: HOST, 'bonnie-api-key': key } });
+            expect(response.statusCode, `${url} ${key}`).toBe(403);
+            expect(response.body).not.toContain('leaked');
+            expect(response.json().error.message).toMatch(/declares no scope/);
+          }
+        }
+        // An unknown path is still a plain 404 for a valid key.
+        expect((await app.inject({ method: 'GET', url: '/v1/nope', headers: auth })).statusCode).toBe(404);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('requires every scope a route lists, not just the first', async () => {
+      const { platform } = open({
+        apiKeys: [
+          'test-key',
+          { key: 'agent-only', scopes: ['agent:use'] },
+          { key: 'interact-only', scopes: ['sessions:interact'] },
+          { key: 'agent-and-view', scopes: ['agent:use', 'sessions:view'] },
+          { key: 'agent-and-interact', scopes: ['agent:use', 'sessions:interact'] },
+        ],
+      });
+      const pause = (key: string) =>
+        platform.app.inject({ method: 'POST', url: '/v1/sessions/missing/agent/pause', headers: { host: HOST, 'bonnie-api-key': key } });
+      expect((await pause('agent-only')).json().error.message).toBe('The API key does not grant sessions:interact.');
+      expect((await pause('agent-and-view')).json().error.message).toBe('The API key does not grant sessions:interact.');
+      expect((await pause('interact-only')).json().error.message).toBe('The API key does not grant agent:use.');
+      expect((await pause('agent-and-interact')).statusCode).toBe(404);
+      expect((await pause('test-key')).statusCode).toBe(404);
+    });
+  });
+
   it('serves an OpenAPI 3.1 document generated from the routes', async () => {
     const { platform } = open();
     const response = await platform.app.inject({ method: 'GET', url: '/v1/openapi.json', headers: auth });
@@ -474,6 +669,64 @@ describe('REST API (no browser)', () => {
     expect(create.responses['429'].headers['Retry-After']).toBeDefined();
     expect(document.paths['/v1/sessions/{sessionId}/scroll'].post.requestBody.content['application/json'].schema.required).toContain('deltaY');
     expect((await platform.app.inject({ method: 'GET', url: '/v1/openapi.json', headers: { host: HOST } })).statusCode).toBe(401);
+    const reader = { host: HOST, 'bonnie-api-key': 'reader-key' };
+    expect((await platform.app.inject({ method: 'GET', url: '/v1/openapi.json', headers: reader })).statusCode).toBe(403);
+  });
+
+  it('describes the real success status, the scopes and the 401 and 403 answers of each operation', async () => {
+    const { platform } = open();
+    const document = (await platform.app.inject({ method: 'GET', url: '/v1/openapi.json', headers: auth })).json();
+    const operation = (route: string, method: string): Record<string, any> => document.paths[route][method];
+
+    // The status the handler really answers with.
+    for (const [route, method, status] of [
+      ['/v1/webhooks', 'post', '201'],
+      ['/v1/webhooks/{id}/test', 'post', '202'],
+      ['/v1/agent-access', 'post', '201'],
+    ] as const) {
+      const responses = operation(route, method)['responses'];
+      expect(responses[status], `${method} ${route}`).toBeDefined();
+      expect(responses['200'], `${method} ${route}`).toBeUndefined();
+      expect(responses[status].content['application/json'].schema).toBeDefined();
+    }
+    expect(operation('/v1/webhooks', 'get')['responses']['200']).toBeDefined();
+
+    const known = new Set<string>(document['x-api-key-scopes']);
+    expect(known.has('sessions:control')).toBe(false);
+    expect(document['x-legacy-api-key-scopes']).toEqual(['sessions:control']);
+    for (const [route, item] of Object.entries(document.paths as Record<string, Record<string, Record<string, any>>>)) {
+      for (const [method, entry] of Object.entries(item)) {
+        const label = `${method} ${route}`;
+        const success = Object.keys(entry['responses']).filter((status) => status.startsWith('2'));
+        expect(success, label).toHaveLength(1);
+        if (entry['security'].length > 0) {
+          // A route that takes an API key: the scope is machine readable and in the prose.
+          const scope: string = entry['x-required-scope'];
+          expect(known.has(scope), `${label}: ${scope}`).toBe(true);
+          expect(entry['description'], label).toContain(`\`${scope}\``);
+          expect(entry['responses']['401'], label).toBeDefined();
+          expect(entry['responses']['403'].description, label).toContain(`\`${scope}\``);
+          for (const extra of entry['x-required-scopes'] ?? []) expect(known.has(extra), `${label}: ${extra}`).toBe(true);
+          for (const extra of entry['x-conditional-scopes'] ?? []) {
+            expect(known.has(extra.scope), `${label}: ${extra.scope}`).toBe(true);
+            expect(entry['description'], label).toContain(`\`${extra.scope}\` when ${extra.when}`);
+          }
+        } else {
+          expect(entry['x-required-scope'], label).toBeUndefined();
+        }
+      }
+    }
+
+    expect(operation('/v1/sessions/{sessionId}/screenshot', 'get')['x-required-scope']).toBe('sessions:view');
+    expect(operation('/v1/sessions/{sessionId}/goto', 'post')['x-required-scope']).toBe('sessions:interact');
+    expect(operation('/v1/sessions/{session_id}/agent/pause', 'post')['x-required-scopes']).toEqual(['agent:use', 'sessions:interact']);
+    expect(operation('/v1/tools/execute-code', 'post')['x-conditional-scopes']).toEqual([
+      { scope: 'sessions:cdp', when: '`sessionId` runs the code in an existing session' },
+    ]);
+    expect(operation('/v1/sessions', 'post')['x-conditional-scopes'].map((entry: { scope: string }) => entry.scope)).toContain('identities:read');
+    // Public routes list no credential errors.
+    expect(operation('/health', 'get')['responses']['401']).toBeUndefined();
+    expect(operation('/health', 'get')['security']).toEqual([]);
   });
 
   it('keeps the schema version in PRAGMA user_version', async () => {

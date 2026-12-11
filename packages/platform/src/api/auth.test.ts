@@ -4,7 +4,16 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store } from '../store/store.js';
 import { sha256 } from '../util/ids.js';
-import { ApiKeyService, extractApiKey, hasScope, parseCompatHeaders } from './auth.js';
+import {
+  API_SCOPES,
+  ApiKeyService,
+  GRANTABLE_SCOPES,
+  LEGACY_SCOPES,
+  extractApiKey,
+  hasScope,
+  parseCompatHeaders,
+  requireScope,
+} from './auth.js';
 import { RateLimiter } from './rate-limit.js';
 
 describe('extractApiKey', () => {
@@ -29,6 +38,15 @@ describe('extractApiKey', () => {
     expect(extractApiKey({ 'x-legacy-key': 'c' })).toBeNull();
     expect(extractApiKey({ 'x-legacy-key': 'c' }, ['x-legacy-key'])).toBe('c');
   });
+
+  it('always reads anchor-api-key, after the primary header and the bearer token', () => {
+    expect(extractApiKey({ 'anchor-api-key': ' d ' })).toBe('d');
+    expect(extractApiKey({ 'anchor-api-key': 'd' }, ['x-legacy-key'])).toBe('d');
+    expect(extractApiKey({ 'anchor-api-key': 'd', 'x-legacy-key': 'c' }, ['x-legacy-key'])).toBe('d');
+    expect(extractApiKey({ 'anchor-api-key': 'd', authorization: 'Bearer b' })).toBe('b');
+    expect(extractApiKey({ 'anchor-api-key': 'd', 'bonnie-api-key': 'a' })).toBe('a');
+    expect(extractApiKey({ 'anchor-api-key': '' })).toBeNull();
+  });
 });
 
 describe('parseCompatHeaders', () => {
@@ -42,10 +60,46 @@ describe('hasScope', () => {
   it('matches exact scopes, group wildcards and the global wildcard', () => {
     expect(hasScope(['sessions:read'], 'sessions:read')).toBe(true);
     expect(hasScope(['sessions:read'], 'sessions:write')).toBe(false);
-    expect(hasScope(['sessions:*'], 'sessions:control')).toBe(true);
+    expect(hasScope(['sessions:*'], 'sessions:cdp')).toBe(true);
     expect(hasScope(['sessions:*'], 'profiles:read')).toBe(false);
     expect(hasScope(['*'], 'tools:use')).toBe(true);
     expect(hasScope([], 'tools:use')).toBe(false);
+  });
+
+  it('orders the session access levels: cdp includes interact, interact includes view', () => {
+    const levels = ['sessions:view', 'sessions:interact', 'sessions:cdp'];
+    levels.forEach((held, heldIndex) => {
+      levels.forEach((required, requiredIndex) => {
+        expect(hasScope([held], required), `${held} -> ${required}`).toBe(heldIndex >= requiredIndex);
+      });
+    });
+    // The levels are about a running session; they say nothing about listing or creating sessions.
+    for (const held of levels) {
+      expect(hasScope([held], 'sessions:read')).toBe(false);
+      expect(hasScope([held], 'sessions:write')).toBe(false);
+    }
+    expect(hasScope(['sessions:read', 'sessions:write'], 'sessions:view')).toBe(false);
+  });
+
+  it('keeps sessions:control working as an umbrella over the three levels', () => {
+    for (const required of ['sessions:view', 'sessions:interact', 'sessions:cdp', 'sessions:control']) {
+      expect(hasScope(['sessions:control'], required), required).toBe(true);
+    }
+    expect(hasScope(['sessions:control'], 'sessions:read')).toBe(false);
+    expect(hasScope(['sessions:control'], 'sessions:write')).toBe(false);
+    expect(hasScope(['sessions:control'], 'tools:use')).toBe(false);
+    // The new names do not add up to the old one.
+    expect(hasScope(['sessions:cdp'], 'sessions:control')).toBe(false);
+    expect(LEGACY_SCOPES).toEqual(['sessions:control']);
+    expect(API_SCOPES).not.toContain('sessions:control');
+    expect(GRANTABLE_SCOPES).toEqual([...API_SCOPES, 'sessions:control']);
+  });
+
+  it('shares the rule between the route check and requireScope', () => {
+    expect(() => requireScope({ scopes: ['sessions:control'] }, 'sessions:cdp')).not.toThrow();
+    expect(() => requireScope({ scopes: ['sessions:interact'] }, 'sessions:view')).not.toThrow();
+    expect(() => requireScope({ scopes: ['sessions:interact'] }, 'sessions:cdp')).toThrow('The API key does not grant sessions:cdp.');
+    expect(() => requireScope(null, 'sessions:view')).toThrow('Missing or invalid API key.');
   });
 });
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineRoute, type RouteDefinition } from '../api/route.js';
-import { mintSessionAccess } from '../api/routes/sessions.js';
+import { mintSessionAccess, visibleAccess } from '../api/routes/sessions.js';
+import { SESSION_CONFIG_SCOPES, requireSessionConfigScopes } from '../api/session-scopes.js';
 import { ApiError } from '../errors.js';
 import { SessionConfigSchema } from '../schema/session-config.js';
 import type { BatchRecord } from './batches.js';
@@ -129,6 +130,7 @@ export function batchRoutes(): RouteDefinition[] {
       summary: 'Start a batch of sessions that share one configuration',
       tag: TAG,
       scope: 'batches:write',
+      conditionalScopes: SESSION_CONFIG_SCOPES,
       sessionCreation: true,
       body: CreateBatchSchema,
       response: {
@@ -138,6 +140,8 @@ export function batchRoutes(): RouteDefinition[] {
       },
       handler: ({ body, key, raw, baseUrl, wsBaseUrl }, context) => {
         const config = body.configuration ?? {};
+        // Every session of the batch uses what the configuration names.
+        requireSessionConfigScopes(config, key);
         if (config.session?.scoped_access?.active) {
           throw ApiError.badRequest('scoped_access is not accepted by batch creation; mint tokens once the sessions are running.');
         }
@@ -168,7 +172,7 @@ export function batchRoutes(): RouteDefinition[] {
       tag: TAG,
       scope: 'batches:read',
       response: { schema: z.object({ data: BatchDetailSchema }) },
-      handler: ({ params }, { resources }) => {
+      handler: ({ params, key }, { resources }) => {
         const { batches } = resources;
         const record = batches.get(params['batch_id'] ?? '');
         const counts = batches.counts(record.id);
@@ -193,7 +197,8 @@ export function batchRoutes(): RouteDefinition[] {
                 item_index: item.index,
                 session_id: item.sessionId,
                 status: item.status,
-                ...(access ? { cdp_url: access['cdp_url'], live_view_url: access['live_view_url'] } : {}),
+                // The connection URLs go to the key that created the batch, or to one that could mint them.
+                ...visibleAccess(access, key, record.apiKeyId),
                 error: item.error,
                 retry_count: item.retryCount,
                 started_at: item.startedAt,
@@ -276,6 +281,7 @@ export function batchRoutes(): RouteDefinition[] {
       summary: 'Retry the failed sessions of a batch',
       tag: TAG,
       scope: 'batches:write',
+      conditionalScopes: SESSION_CONFIG_SCOPES,
       sessionCreation: true,
       body: RetryBatchSchema.optional(),
       response: {
@@ -285,6 +291,8 @@ export function batchRoutes(): RouteDefinition[] {
       },
       handler: ({ params, body, key, raw, baseUrl, wsBaseUrl }, context) => {
         const id = params['batch_id'] ?? '';
+        // The retry starts sessions with the stored configuration, for the key that asks now.
+        requireSessionConfigScopes(context.resources.batches.configOf(id), key);
         const retried = context.resources.batches.retry(id, {
           retryFailedOnly: body?.retry_failed_only ?? true,
           maxRetries: body?.max_retries ?? 1,

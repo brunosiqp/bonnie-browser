@@ -21,6 +21,8 @@ export interface BatchRecord {
   status: BatchStatus;
   total: number;
   metadata: Record<string, unknown> | null;
+  /** The API key that created the batch. */
+  apiKeyId: string | null;
   createdAt: string;
   completedAt: string | null;
   error: string | null;
@@ -95,7 +97,7 @@ export class BatchService {
   private readonly concurrency: number;
   private readonly capacityRetryMs: number;
   private readonly live = new Map<string, LiveBatch>();
-  private readonly access = new Map<string, Map<number, SessionAccess>>();
+  private readonly access = new Map<string, Map<number, { sessionId: string; access: SessionAccess }>>();
   private stopped = false;
 
   constructor(
@@ -108,6 +110,24 @@ export class BatchService {
     this.capacityRetryMs = options.capacityRetryMs ?? 500;
     this.maxCount = options.maxCount ?? 1000;
     ensureBatchSchema(db);
+    // The connection details of a session are of no use, and not kept, once it ended.
+    engine.addHooks({ onTerminated: (session) => this.forgetAccess(session.id) });
+  }
+
+  private forgetAccess(sessionId: string): void {
+    for (const [batchId, entries] of this.access) {
+      for (const [index, entry] of entries) {
+        if (entry.sessionId === sessionId) entries.delete(index);
+      }
+      if (entries.size === 0) this.access.delete(batchId);
+    }
+  }
+
+  /** Number of sessions whose connection details are still held in memory. */
+  get heldAccessCount(): number {
+    let count = 0;
+    for (const entries of this.access.values()) count += entries.size;
+    return count;
   }
 
   /** Batches interrupted by a restart cannot continue: their open items are failed. */
@@ -140,6 +160,7 @@ export class BatchService {
       status: str(row.status) as BatchStatus,
       total: num(row.total),
       metadata: parseJson<Record<string, unknown> | null>(row.metadata, null),
+      apiKeyId: strOrNull(row.api_key_id),
       createdAt: str(row.created_at),
       completedAt: strOrNull(row.completed_at),
       error: strOrNull(row.error),
@@ -150,6 +171,13 @@ export class BatchService {
     const row = this.db.get('SELECT * FROM batch_sessions WHERE id = ?', id);
     if (!row) throw ApiError.notFound('Batch not found.');
     return this.toRecord(row);
+  }
+
+  /** The session configuration of a batch, as stored (secrets replaced). */
+  configOf(id: string): SessionConfig {
+    const row = this.db.get('SELECT config FROM batch_sessions WHERE id = ?', id);
+    if (!row) throw ApiError.notFound('Batch not found.');
+    return this.live.get(id)?.config ?? parseJson<SessionConfig>(row.config, {});
   }
 
   list(filter: { status?: BatchStatus; createdAfter?: string; createdBefore?: string; page: number; limit: number }): {
@@ -195,7 +223,7 @@ export class BatchService {
 
   /** Connection details of an item's session, while this process still knows them. */
   accessOf(id: string, index: number): SessionAccess | undefined {
-    return this.access.get(id)?.get(index);
+    return this.access.get(id)?.get(index)?.access;
   }
 
   /** Lifecycle phase that best describes where the batch is. */
@@ -386,7 +414,7 @@ export class BatchService {
           let entries = this.access.get(id);
           if (!entries) this.access.set(id, (entries = new Map()));
           try {
-            entries.set(index, batch.mint(ready));
+            if (this.engine.get(ready.id)?.phase === 'ready') entries.set(index, { sessionId: ready.id, access: batch.mint(ready) });
           } catch {
             // The session is up; only its connection details could not be minted.
           }

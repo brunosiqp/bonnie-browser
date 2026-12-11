@@ -25,6 +25,8 @@ export function profileRoutes(): RouteDefinition[] {
       summary: 'Create a profile from a running session',
       tag: TAG,
       scope: 'profiles:write',
+      // The profile is a copy of the cookies and storage of that session, taken when it ends.
+      alsoRequires: ['sessions:write'],
       body: ProfileCreateSchema,
       response: { schema: SuccessResponseSchema },
       handler: ({ body, key, raw }, context) => {

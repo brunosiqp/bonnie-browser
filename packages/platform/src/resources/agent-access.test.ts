@@ -91,11 +91,18 @@ describe('agent access pairing', () => {
 
     const defaults = (await call('POST', '/v1/agent-access', { agent_name: 'Default' }, PUBLIC)).body.data;
     const view = (await call('GET', '/v1/agent-access')).body.data.items[0];
-    expect(view.scopes).toEqual(['sessions:read', 'sessions:write', 'sessions:control', 'tools:use']);
+    expect(view.scopes).toEqual(['sessions:read', 'sessions:write', 'sessions:cdp', 'tools:use']);
     const refused = await call('POST', `/v1/agent-access/${defaults.request_id}/approve`, { user_code: defaults.user_code }, limited);
     expect(refused.status).toBe(403);
     expect(refused.body.error.message).toMatch(/cannot grant sessions:write/);
     expect((await call('GET', '/v1/agent-access')).body.data.items[0].status).toBe('pending');
+
+    // An agent can ask for less than full control of the sessions, and older agents can still ask for the 1.0.0 scope.
+    for (const scopes of [['sessions:read', 'sessions:view'], ['sessions:interact'], ['sessions:control']]) {
+      const asked = await call('POST', '/v1/agent-access', { agent_name: 'Narrow', scopes }, PUBLIC);
+      expect(asked.status, scopes.join()).toBe(201);
+      expect((await call('POST', `/v1/agent-access/${asked.body.data.request_id}/approve`, { user_code: asked.body.data.user_code })).status).toBe(200);
+    }
 
     expect((await call('POST', '/v1/agent-access', { agent_name: 'Greedy', scopes: ['*'] }, PUBLIC)).status).toBe(400);
     expect((await call('POST', '/v1/agent-access', { agent_name: 'Typo', scopes: ['sessions:everything'] }, PUBLIC)).status).toBe(400);
@@ -128,6 +135,105 @@ describe('agent access pairing', () => {
     expect((await call('GET', `/v1/agent-access/challenge?request_id=${first.request_id}`, undefined, bearer(first.poll_token))).body.data.status).toBe('expired');
     expect((await call('POST', `/v1/agent-access/${first.request_id}/approve`, { user_code: first.user_code })).status).toBe(409);
     expect((await call('POST', '/v1/agent-access', { agent_name: 'Three' }, PUBLIC)).status).toBe(201);
+  });
+
+  it('limits how often one address may file requests and poll, without slowing the others', async () => {
+    const { platform } = harness.open({ rateLimit: { accessRequestsPerMinute: 3, unauthenticatedRequestsPerMinute: 8 } });
+    const from = (remoteAddress: string, method: 'GET' | 'POST', url: string, payload?: object) =>
+      platform.app.inject({ method, url, headers: PUBLIC, remoteAddress, ...(payload ? { payload } : {}) });
+
+    for (let index = 0; index < 3; index += 1) {
+      expect((await from('10.0.0.5', 'POST', '/v1/agent-access', { agent_name: `Agent ${index}` })).statusCode).toBe(201);
+    }
+    const limited = await from('10.0.0.5', 'POST', '/v1/agent-access', { agent_name: 'One more' });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    expect(String(limited.headers['ratelimit-policy'])).toContain('agent-access-requests');
+    // The same address written as an IPv4-mapped IPv6 address is the same caller.
+    expect((await from('::ffff:10.0.0.5', 'POST', '/v1/agent-access', { agent_name: 'Mapped' })).statusCode).toBe(429);
+    // A refused request files nothing and writes no audit event.
+    expect(platform.resources.agentAccess.list()).toHaveLength(3);
+    expect(platform.store.listAuditEvents().filter((event) => event.action === 'agent_access.request')).toHaveLength(3);
+    // Another address is not affected.
+    expect((await from('10.0.0.6', 'POST', '/v1/agent-access', { agent_name: 'Neighbour' })).statusCode).toBe(201);
+
+    // Polling is limited per address too: 5 calls above already counted for 10.0.0.5.
+    const statuses: number[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      statuses.push((await from('10.0.0.5', 'GET', '/v1/agent-access/challenge?request_id=unknown')).statusCode);
+    }
+    expect(statuses).toEqual([401, 401, 401, 429, 429]);
+    expect((await from('10.0.0.6', 'GET', '/v1/agent-access/challenge?request_id=unknown')).statusCode).toBe(401);
+    // Requests that carry an API key are counted per key, not here.
+    for (let index = 0; index < 12; index += 1) {
+      expect((await platform.app.inject({ method: 'GET', url: '/v1/agent-access', headers: AUTH, remoteAddress: '10.0.0.5' })).statusCode).toBe(200);
+    }
+  });
+
+  it('frees every waiting slot at expiry, however the requests were left', async () => {
+    let now = Date.now();
+    const { platform } = harness.open({
+      resources: { agentAccess: { requestTtlMs: 1000, maxPending: 3, now: () => now } },
+      rateLimit: { accessRequestsPerMinute: 1000 },
+    });
+    const call = api(platform);
+    for (let round = 0; round < 4; round += 1) {
+      for (let index = 0; index < 3; index += 1) {
+        expect((await call('POST', '/v1/agent-access', { agent_name: `Round ${round} agent ${index}` }, PUBLIC)).status).toBe(201);
+      }
+      expect((await call('POST', '/v1/agent-access', { agent_name: 'Over the limit' }, PUBLIC)).status).toBe(429);
+      // Nothing polls, approves or denies them: time alone releases the slots.
+      now += 1001;
+    }
+    const statuses = platform.resources.agentAccess.list().map((record) => record.status);
+    expect(statuses).toHaveLength(12);
+    expect(new Set(statuses)).toEqual(new Set(['expired']));
+  });
+
+  it('removes requests that led to no key, and the audit events of filing them, after the retention period', async () => {
+    let now = Date.now();
+    const { platform } = harness.open({
+      resources: { agentAccess: { requestTtlMs: 1000, retentionMs: 60_000, now: () => now } },
+    });
+    const call = api(platform);
+    const file = async (name: string) => (await call('POST', '/v1/agent-access', { agent_name: name }, PUBLIC)).body.data;
+    const ids = (): string[] => platform.resources.agentAccess.list().map((record) => record.id).sort();
+    const filings = (): Array<string | null> =>
+      platform.store.listAuditEvents().filter((event) => event.action === 'agent_access.request').map((event) => event.target);
+    const setAuditTime = (target: string, at: number): void => {
+      platform.store.database.prepare("UPDATE audit_events SET at = ? WHERE target = ?").run(new Date(at).toISOString(), target);
+    };
+
+    const ignored = await file('Ignored');
+    const denied = await file('Denied');
+    const granted = await file('Granted');
+    const revoked = await file('Granted then revoked');
+    expect((await call('POST', `/v1/agent-access/${denied.request_id}/deny`)).status).toBe(200);
+    expect((await call('POST', `/v1/agent-access/${granted.request_id}/approve`, { user_code: granted.user_code })).status).toBe(200);
+    expect((await call('POST', `/v1/agent-access/${revoked.request_id}/approve`, { user_code: revoked.user_code })).status).toBe(200);
+    expect((await call('DELETE', `/v1/agent-access/${revoked.request_id}`)).status).toBe(200);
+    // The audit clock is the wall clock; bring the events in line with the service's clock.
+    for (const entry of [ignored, denied, granted, revoked]) setAuditTime(entry.request_id, now);
+    const all = [ignored, denied, granted, revoked].map((entry) => entry.request_id as string).sort();
+
+    // Within the retention period everything is still on record.
+    now += 30_000;
+    expect(ids()).toEqual(all);
+    expect(filings()).toHaveLength(4);
+
+    // After it, only what gave somebody access remains: the grant and the revoked grant.
+    now += 61_000;
+    const recent = await file('Recent');
+    setAuditTime(recent.request_id, now);
+    const kept = [granted.request_id, revoked.request_id, recent.request_id].sort();
+    expect(ids()).toEqual(kept);
+    expect(filings().sort()).toEqual(kept);
+    // Events with an actor are the record of who decided, and stay.
+    const actions = platform.store.listAuditEvents().map((event) => event.action);
+    for (const action of ['agent_access.approve', 'agent_access.deny', 'agent_access.revoke']) expect(actions).toContain(action);
+    // The removed requests answer like requests that never existed.
+    expect((await call('GET', `/v1/agent-access/challenge?request_id=${ignored.request_id}`, undefined, bearer(ignored.poll_token))).status).toBe(401);
+    expect((await call('POST', `/v1/agent-access/${denied.request_id}/approve`, { user_code: denied.user_code })).status).toBe(404);
   });
 
   it('drops an approval whose key was not collected before a restart', async () => {

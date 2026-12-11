@@ -9,6 +9,7 @@ import {
   scroll,
   typeText,
 } from '../../engine/input.js';
+import { REST_NAVIGATION_SCHEMES, assertNavigableUrl } from '../../engine/navigation-policy.js';
 import { ApiError } from '../../errors.js';
 import {
   ClipboardSchema,
@@ -71,15 +72,16 @@ function validateUrl(raw: string): string {
   } catch {
     throw ApiError.badRequest('Invalid URL.');
   }
-  // Local files are deliberately not reachable through the REST API.
-  if (!['http:', 'https:', 'about:', 'data:'].includes(url.protocol)) {
+  // Local files and the browser's own pages are deliberately not reachable through the REST API.
+  if (!REST_NAVIGATION_SCHEMES.includes(url.protocol)) {
     throw ApiError.badRequest(`Unsupported URL scheme: ${url.protocol}`);
   }
-  return url.toString();
+  return assertNavigableUrl(raw, REST_NAVIGATION_SCHEMES);
 }
 
 export function controlRoutes(): RouteDefinition[] {
-  const scope = 'sessions:control';
+  // Everything here drives the session, except the screenshot, which only shows it.
+  const scope = 'sessions:interact';
   const response = { schema: StatusResponseSchema };
   return [
     defineRoute({
@@ -87,7 +89,7 @@ export function controlRoutes(): RouteDefinition[] {
       path: '/v1/sessions/:sessionId/screenshot',
       summary: 'Take a screenshot of the active page',
       tag: TAG,
-      scope,
+      scope: 'sessions:view',
       response: { contentTypes: ['image/png'] },
       handler: async ({ params, reply }, context) => {
         const { controller, page } = target(context, params['sessionId'] ?? '');

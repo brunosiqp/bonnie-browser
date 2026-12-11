@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { defineRoute, type ApiContext, type RouteDefinition } from '../api/route.js';
+import { defineRoute, type RouteDefinition } from '../api/route.js';
 import { ApiError } from '../errors.js';
 import { receiveForm, writeCapped } from './multipart.js';
 import { decodeCursor, encodeCursor, queryFlag } from './route-helpers.js';
@@ -336,25 +335,21 @@ export function volumeRoutes(): RouteDefinition[] {
         data: { path: await resources.volumes.createDirectory(params['volume_id'] ?? '', body.path), type: 'directory' },
       }),
     }),
-  ];
-}
 
-/**
- * The signed upload endpoint takes the raw file as the request body, whatever
- * its content type, so it lives in its own scope with a pass-through parser.
- */
-export function registerSignedUpload(app: FastifyInstance, context: ApiContext): void {
-  void app.register(async (scope) => {
-    scope.removeAllContentTypeParsers();
-    scope.addContentTypeParser('*', (_request, payload, done) => done(null, payload));
-    scope.route({
+    // Authenticated by the signed, single-use token in the URL. The raw file is
+    // the request body, whatever its content type.
+    defineRoute({
       method: 'PUT',
-      url: '/v1/volumes/:volume_id/files/signed-upload',
-      config: { definition: { auth: 'custom' } },
-      handler: async (request, reply) => {
-        const { volumes, signer } = context.resources;
-        const id = (request.params as Record<string, string>)['volume_id'] ?? '';
-        const token = new URL(request.url, 'http://localhost').searchParams.get('token');
+      path: '/v1/volumes/:volume_id/files/signed-upload',
+      summary: 'Upload a file with a signed URL',
+      tag: TAG,
+      auth: 'custom',
+      hidden: true,
+      rawBody: true,
+      handler: async ({ params, raw }, { resources, store }) => {
+        const { volumes, signer } = resources;
+        const id = params['volume_id'] ?? '';
+        const token = new URL(raw.url, 'http://localhost').searchParams.get('token');
         // Consumed before the first byte is read: the URL works exactly once.
         const claims = signer.verify(token, { consume: true });
         if (!claims || claims['use'] !== 'volume-upload' || claims['volume'] !== id) {
@@ -362,14 +357,14 @@ export function registerSignedUpload(app: FastifyInstance, context: ApiContext):
         }
         const declared = typeof claims['size'] === 'number' ? claims['size'] : null;
         const limit = declared ?? volumes.maxSignedUploadBytes;
-        const body = request.body as Readable | undefined;
+        const body = raw.body as Readable | undefined;
         if (!body || typeof body.pipe !== 'function') throw ApiError.badRequest('The request has no body.');
         const tmpPath = path.join(volumes.tmpDir, randomUUID());
         await writeCapped(body, tmpPath, limit);
         const info = await volumes.commitFile(id, String(claims['path']), tmpPath, true);
-        context.store.audit({ action: 'volume.file.upload', target: id, remoteAddress: request.ip, detail: { path: info.path, signed: true } });
-        return reply.send({ data: publicInfo(info) });
+        store.audit({ action: 'volume.file.upload', target: id, remoteAddress: raw.ip, detail: { path: info.path, signed: true } });
+        return { data: publicInfo(info) };
       },
-    });
-  });
+    }),
+  ];
 }

@@ -1,10 +1,11 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { Platform } from '../platform.js';
 import { AUTH, createHarness, issueCertificate, multipartForm } from '../testing/harness.js';
+import { confineExtensionManifest } from './extensions.js';
 import { createZip } from './zip.js';
 
 const harness = createHarness();
@@ -62,6 +63,86 @@ describe('extensions', () => {
     expect(await del(platform, `/v1/extensions/${id}`)).toBe(200);
     expect(existsSync(dir)).toBe(false);
     expect((await get(platform, '/v1/extensions')).body.data).toEqual([]);
+  });
+
+  it('limits the manifest of an uploaded extension to web addresses', async () => {
+    const { platform, dataDir } = harness.open();
+    const asked = {
+      permissions: ['tabs', 'storage', '<all_urls>', 'file:///*', { fileSystem: ['write'] }],
+      host_permissions: ['<ALL_URLS>', 'file://*/*', 'https://example.com/*', '*://*/*', 'FILE:///C:/*'],
+      optional_permissions: ['file:///*', 'downloads'],
+      optional_host_permissions: [' <all_urls> ', 'file:///home/*'],
+      content_scripts: [
+        { matches: ['<all_urls>'], js: ['everywhere.js'], run_at: 'document_start' },
+        { matches: ['file:///*'], js: ['local.js'] },
+        { matches: ['https://example.com/*', 'file:///*'], js: ['both.js'], exclude_matches: ['https://example.com/private/*'] },
+        { matches: ['https://plain.example/*'], js: ['plain.js'] },
+      ],
+      action: { default_title: 'Kept as it is' },
+    };
+    const archive = createZip([
+      { name: 'manifest.json', data: manifest(asked) },
+      { name: 'everywhere.js', data: Buffer.from('// script') },
+    ]);
+    const created = await postForm(platform, '/v1/extensions', { name: 'wide' }, { filename: 'wide.zip', data: archive });
+    expect(created.status).toBe(200);
+    const id = created.body.data.id as string;
+    const expected = {
+      manifest_version: 3,
+      name: 'Helper',
+      version: '1.2.3',
+      permissions: ['tabs', 'storage', '*://*/*', { fileSystem: ['write'] }],
+      host_permissions: ['*://*/*', 'https://example.com/*'],
+      optional_permissions: ['downloads'],
+      optional_host_permissions: ['*://*/*'],
+      content_scripts: [
+        { matches: ['*://*/*'], js: ['everywhere.js'], run_at: 'document_start' },
+        { matches: ['https://example.com/*'], js: ['both.js'], exclude_matches: ['https://example.com/private/*'] },
+        { matches: ['https://plain.example/*'], js: ['plain.js'] },
+      ],
+      action: { default_title: 'Kept as it is' },
+    };
+    // The same manifest is answered, stored and left on disk for the browser to load.
+    expect(created.body.data.manifest).toEqual(expected);
+    expect((await get(platform, `/v1/extensions/${id}`)).body.data.manifest).toEqual(expected);
+    const onDisk = readFileSync(path.join(dataDir, 'extensions', id, 'manifest.json'), 'utf8');
+    expect(JSON.parse(onDisk)).toEqual(expected);
+    expect(onDisk).not.toMatch(/file:|all_urls/i);
+  });
+
+  it('leaves a manifest that asks for nothing local exactly as it was uploaded', async () => {
+    const { platform, dataDir } = harness.open();
+    const original = manifest({ host_permissions: ['https://example.com/*'], content_scripts: [{ matches: ['*://*/*'], js: ['a.js'] }] });
+    const created = await postForm(platform, '/v1/extensions', { name: 'narrow' }, { filename: 'n.zip', data: createZip([{ name: 'manifest.json', data: original }]) });
+    expect(created.status).toBe(200);
+    expect(readFileSync(path.join(dataDir, 'extensions', created.body.data.id as string, 'manifest.json'))).toEqual(original);
+    expect(confineExtensionManifest({ name: 'x', permissions: 'tabs', content_scripts: 'none' })).toEqual({
+      manifest: { name: 'x', permissions: 'tabs', content_scripts: 'none' },
+      changed: false,
+    });
+  });
+
+  it('limits an extension stored before manifests were limited, when a session loads it', async () => {
+    const { platform, driver, dataDir } = harness.open();
+    const created = await postForm(platform, '/v1/extensions', { name: 'old' }, { filename: 'o.zip', data: createZip([{ name: 'manifest.json', data: manifest() }]) });
+    const id = created.body.data.id as string;
+    const file = path.join(dataDir, 'extensions', id, 'manifest.json');
+    // The state an earlier version left behind: the manifest as uploaded, on disk and in the database.
+    const stored = { manifest_version: 3, name: 'Helper', version: '1.2.3', host_permissions: ['<all_urls>'], content_scripts: [{ matches: ['file:///*', '<all_urls>'], js: ['a.js'] }] };
+    writeFileSync(file, `\uFEFF${JSON.stringify(stored)}`);
+    platform.store.database.prepare('UPDATE extensions SET manifest = ? WHERE id = ?').run(JSON.stringify(stored), id);
+
+    const session = await platform.engine.create({ browser: { extensions: [id] } });
+    expect(driver.launches).toHaveLength(1);
+    const limited = { manifest_version: 3, name: 'Helper', version: '1.2.3', host_permissions: ['*://*/*'], content_scripts: [{ matches: ['*://*/*'], js: ['a.js'] }] };
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(limited);
+    expect((await get(platform, `/v1/extensions/${id}`)).body.data.manifest).toEqual(limited);
+    await platform.engine.terminate(session.id);
+
+    // An extension whose manifest can no longer be read is not loaded at all.
+    writeFileSync(file, '{');
+    await expect(platform.engine.create({ browser: { extensions: [id] } })).rejects.toThrow(/manifest of extension .* cannot be read/);
+    expect(driver.launches).toHaveLength(1);
   });
 
   it('does not start a session that asks for an unknown extension', async () => {

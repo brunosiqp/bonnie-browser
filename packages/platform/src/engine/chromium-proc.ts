@@ -1,10 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
-import http from 'node:http';
-import path from 'node:path';
-import { WebSocket } from 'ws';
-import { delay } from '../util/ids.js';
+import { randomUUID } from 'node:crypto';
+import type { Readable, Writable } from 'node:stream';
 import { killProcessTree, killProcessTreeSync, waitForExit } from '../util/process.js';
+import { CdpMux } from './cdp-mux.js';
+import { createPipeTransport } from './cdp-pipe.js';
 import type {
   CdpTransport,
   DriverCapabilities,
@@ -49,10 +48,30 @@ function mergeFeatureSwitches(args: string[]): string[] {
   return args.flatMap((arg, index) => (index === first ? [merged] : arg.startsWith(prefix) ? [] : [arg]));
 }
 
+/**
+ * Switches that would open or redirect a debugging endpoint. The driver owns
+ * the only one (the pipe), so these are never accepted from configuration.
+ */
+const RESERVED_DEBUGGING_SWITCHES = new Set([
+  'remote-debugging-port',
+  'remote-debugging-address',
+  'remote-debugging-pipe',
+  'remote-debugging-io-pipes',
+  'remote-debugging-socket-name',
+  'remote-debugging-targets',
+  'remote-allow-origins',
+]);
+
+/** True for any spelling Chromium accepts of a reserved switch: `--name`, `-name`, `/name`, with or without a value. */
+export function isReservedDebuggingSwitch(arg: string): boolean {
+  const match = /^\s*(?:--|-|\/)([^=\s]+)/.exec(arg);
+  return match !== null && RESERVED_DEBUGGING_SWITCHES.has((match[1] as string).toLowerCase());
+}
+
 export function buildChromiumArgs(options: DriverLaunchOptions, extra: string[] = []): string[] {
   const args = [
-    '--remote-debugging-port=0',
-    '--remote-debugging-address=127.0.0.1',
+    // The protocol runs over inherited pipe handles; no TCP port is opened.
+    '--remote-debugging-pipe',
     `--user-data-dir=${options.userDataDir}`,
     '--no-first-run',
     '--no-default-browser-check',
@@ -74,99 +93,62 @@ export function buildChromiumArgs(options: DriverLaunchOptions, extra: string[] 
   if (options.proxy) args.push(`--proxy-server=${options.proxy.server}`);
   if (!options.popupBlocker) args.push('--disable-popup-blocking');
   if (options.disableWebSecurity) args.push('--disable-web-security', '--disable-site-isolation-trials');
-  args.push(...extra, ...(options.extraArgs ?? []));
+  for (const arg of [...extra, ...(options.extraArgs ?? [])]) {
+    if (!isReservedDebuggingSwitch(arg)) args.push(arg);
+  }
   args.push('about:blank');
   return mergeFeatureSwitches(args);
 }
 
-async function readDevToolsActivePort(
-  userDataDir: string,
-  child: ChildProcess,
-  timeoutMs: number,
-): Promise<{ port: number; browserPath: string }> {
-  const file = path.join(userDataDir, 'DevToolsActivePort');
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error(`Browser exited during start-up (code ${child.exitCode ?? child.signalCode}).`);
-    }
-    try {
-      const content = await readFile(file, 'utf8');
-      const [portLine, pathLine] = content.split(/\r?\n/);
-      const port = Number(portLine);
-      if (Number.isInteger(port) && port > 0 && pathLine && pathLine.startsWith('/')) {
-        return { port, browserPath: pathLine.trim() };
-      }
-    } catch {
-      // Not written yet.
-    }
-    if (Date.now() > deadline) throw new Error('Timed out waiting for the browser debugging endpoint.');
-    await delay(25);
-  }
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }
 
-function getJson(port: number, route: string): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const request = http.get({ host: '127.0.0.1', port, path: route, timeout: 5000 }, (response) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => {
-        try {
-          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-        } catch (error) {
-          reject(error as Error);
-        }
-      });
-    });
-    request.on('timeout', () => request.destroy(new Error('Timed out talking to the browser.')));
-    request.on('error', reject);
-  });
+/** `Browser.getVersion` in the shape of the DevTools `/json/version` document. */
+export function toVersionDocument(version: Record<string, unknown>, browserTargetId: string): Record<string, unknown> {
+  const userAgent = asString(version['userAgent']);
+  const webkit = /AppleWebKit\/([\d.]+)/.exec(userAgent)?.[1] ?? '537.36';
+  return {
+    Browser: asString(version['product']),
+    'Protocol-Version': asString(version['protocolVersion']),
+    'User-Agent': userAgent,
+    'V8-Version': asString(version['jsVersion']),
+    'WebKit-Version': `${webkit} (${asString(version['revision'])})`,
+    // A path, not a URL: there is no socket to connect to. The gateway turns it into its own address.
+    webSocketDebuggerUrl: `/devtools/browser/${browserTargetId}`,
+  };
 }
 
-function openWebSocketTransport(url: string): Promise<CdpTransport> {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, { perMessageDeflate: false, maxPayload: 512 * 1024 * 1024 });
-    let opened = false;
-    const messageListeners: Array<(message: string) => void> = [];
-    const closeListeners: Array<() => void> = [];
-    socket.on('open', () => {
-      opened = true;
-      resolve({
-        send: (message) => {
-          if (socket.readyState === WebSocket.OPEN) socket.send(message);
-        },
-        onMessage: (listener) => void messageListeners.push(listener),
-        onClose: (listener) => void closeListeners.push(listener),
-        close: () => socket.close(),
-      });
-    });
-    socket.on('message', (data) => {
-      const text = Array.isArray(data) ? Buffer.concat(data).toString('utf8') : data.toString();
-      for (const listener of messageListeners) listener(text);
-    });
-    socket.on('close', () => {
-      for (const listener of closeListeners) listener();
-    });
-    socket.on('error', (error) => {
-      if (!opened) reject(error);
-    });
-  });
+/** One `Target.getTargets` entry in the shape of a DevTools `/json/list` entry. */
+export function toTargetDocument(info: Record<string, unknown>): Record<string, unknown> {
+  const id = asString(info['targetId']);
+  return {
+    description: '',
+    id,
+    title: asString(info['title']),
+    type: asString(info['type']),
+    url: asString(info['url']),
+    webSocketDebuggerUrl: `/devtools/page/${id}`,
+  };
 }
+
+const PAGE_PATH = /^\/devtools\/page\/([^/?#]+)/;
 
 class ChromiumProcSession implements DriverSession {
   private exitListeners: Array<(exit: DriverExit) => void> = [];
   private exited: DriverExit | null = null;
   private closing: Promise<void> | null = null;
+  private browserTargetId: string | null = null;
 
   constructor(
     private readonly child: ChildProcess,
-    private readonly port: number,
-    private readonly browserPath: string,
+    private readonly mux: CdpMux,
     private readonly closeTimeoutMs: number,
   ) {
     child.once('exit', (code, signal) => {
       this.exited = { code, signal };
       if (child.pid) livePids.delete(child.pid);
+      this.mux.close();
       if (!this.closing) for (const listener of this.exitListeners) listener(this.exited);
     });
   }
@@ -176,16 +158,28 @@ class ChromiumProcSession implements DriverSession {
   }
 
   connect(targetPath?: string): Promise<CdpTransport> {
-    const route = targetPath && targetPath.startsWith('/devtools/') ? targetPath : this.browserPath;
-    return openWebSocketTransport(`ws://127.0.0.1:${this.port}${route}`);
+    const targetId = targetPath ? PAGE_PATH.exec(targetPath)?.[1] : undefined;
+    return targetId ? this.mux.openTargetClient(targetId) : this.mux.openBrowserClient();
   }
 
   async version(): Promise<Record<string, unknown>> {
-    return (await getJson(this.port, '/json/version')) as Record<string, unknown>;
+    const version = await this.mux.command('Browser.getVersion', {}, 5000);
+    if (!this.browserTargetId) {
+      const answer = await this.mux
+        .command<{ targetInfo?: { targetId?: string } }>('Target.getTargetInfo', {}, 5000)
+        .catch(() => null);
+      this.browserTargetId = answer?.targetInfo?.targetId || randomUUID();
+    }
+    return toVersionDocument(version, this.browserTargetId);
   }
 
   async targets(): Promise<Array<Record<string, unknown>>> {
-    return (await getJson(this.port, '/json/list')) as Array<Record<string, unknown>>;
+    const { targetInfos } = await this.mux.command<{ targetInfos?: Array<Record<string, unknown>> }>(
+      'Target.getTargets',
+      {},
+      5000,
+    );
+    return (targetInfos ?? []).map(toTargetDocument);
   }
 
   onExit(listener: (exit: DriverExit) => void): void {
@@ -200,17 +194,12 @@ class ChromiumProcSession implements DriverSession {
   private async shutdown(): Promise<void> {
     const pid = this.child.pid;
     if (!pid) return;
-    if (!this.exited) {
+    if (!this.exited && !this.mux.isClosed) {
       // Ask for a clean exit first so cookies and storage are flushed to disk.
-      try {
-        const transport = await this.connect();
-        transport.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
-        await this.waitForChildExit(this.closeTimeoutMs);
-        transport.close();
-      } catch {
-        // The endpoint is already gone; fall through to the hard kill.
-      }
+      this.mux.command('Browser.close', {}, this.closeTimeoutMs).catch(() => undefined);
+      await this.waitForChildExit(this.closeTimeoutMs);
     }
+    this.mux.close();
     // Helpers (renderers, GPU, crash handler) can outlive the main process.
     await killProcessTree(pid);
     if (!this.exited) {
@@ -232,9 +221,36 @@ class ChromiumProcSession implements DriverSession {
   }
 }
 
+/** Resolves once the browser answers on the pipe; rejects when it exits or stays silent. */
+function waitUntilReady(child: ChildProcess, mux: CdpMux, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const exitedEarly = (): Error =>
+      new Error(`Browser exited during start-up (code ${child.exitCode ?? child.signalCode}).`);
+    const onExit = (): void => reject(exitedEarly());
+    child.once('exit', onExit);
+    mux.command('Browser.getVersion', {}, timeoutMs).then(
+      () => {
+        child.off('exit', onExit);
+        resolve();
+      },
+      () => {
+        child.off('exit', onExit);
+        const gone = child.exitCode !== null || child.signalCode !== null;
+        // A closed pipe without an exit code yet still means the browser is going away.
+        if (gone) reject(exitedEarly());
+        else if (mux.isClosed) reject(new Error('The browser closed its debugging pipe during start-up.'));
+        else reject(new Error('Timed out waiting for the browser debugging endpoint.'));
+      },
+    );
+  });
+}
+
 /**
  * `chromium-proc`: every session is its own Chromium-family process with a
- * dedicated user data directory and a private debugging port on 127.0.0.1.
+ * dedicated user data directory. The DevTools Protocol runs over a private
+ * pipe to that process (`--remote-debugging-pipe`), so the browser opens no
+ * debugging port; the only way in from outside is the authenticated gateway.
+ * The single pipe is shared by every protocol client through `CdpMux`.
  */
 export class ChromiumProcDriver implements SessionDriver {
   readonly name = 'chromium-proc';
@@ -256,7 +272,8 @@ export class ChromiumProcDriver implements SessionDriver {
     }
     installExitHook();
     const child = spawn(executable, buildChromiumArgs(options, this.options.extraArgs), {
-      stdio: 'ignore',
+      // The browser reads protocol messages from fd 3 and writes them to fd 4.
+      stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
       windowsHide: true,
       // A dedicated process group lets POSIX systems signal the whole tree.
       detached: process.platform !== 'win32',
@@ -267,14 +284,14 @@ export class ChromiumProcDriver implements SessionDriver {
     });
     await spawned;
     if (child.pid) livePids.add(child.pid);
+    const mux = new CdpMux(
+      createPipeTransport(child.stdio[3] as unknown as Writable, child.stdio[4] as unknown as Readable),
+    );
     try {
-      const { port, browserPath } = await readDevToolsActivePort(
-        options.userDataDir,
-        child,
-        this.options.launchTimeoutMs ?? 30_000,
-      );
-      return new ChromiumProcSession(child, port, browserPath, this.options.closeTimeoutMs ?? 5000);
+      await waitUntilReady(child, mux, this.options.launchTimeoutMs ?? 30_000);
+      return new ChromiumProcSession(child, mux, this.options.closeTimeoutMs ?? 5000);
     } catch (error) {
+      mux.close();
       if (child.pid) {
         await killProcessTree(child.pid);
         await waitForExit(child.pid, 3000);

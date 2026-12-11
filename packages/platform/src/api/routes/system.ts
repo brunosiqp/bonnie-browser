@@ -24,6 +24,7 @@ export function systemRoutes(): RouteDefinition[] {
       path: '/v1/openapi.json',
       summary: 'OpenAPI 3.1 description of this API',
       tag: 'System',
+      scope: 'system:read',
       handler: ({ baseUrl }, context) =>
         buildOpenApiDocument(context.routes, { version: context.version, serverUrl: baseUrl }),
     }),
@@ -50,23 +51,27 @@ export function systemRoutes(): RouteDefinition[] {
     defineRoute({
       method: 'GET',
       path: '/cdp/:session_id/json/version',
-      aliases: ['/cdp/:session_id/json/version/'],
-      summary: 'DevTools version document of a session, routed through the gateway',
+      summary: 'DevTools version document of a session, routed through the gateway (a `cdp` session token, or an API key with `sessions:cdp`)',
       tag: 'CDP Gateway',
       auth: 'custom',
-      handler: (request, context) =>
-        context.gateway.describeVersion(gatewayAccess(request, context), request.wsBaseUrl),
+      handler: async (request, context) => {
+        const document = await context.gateway.describeVersion(gatewayAccess(request, context), request.wsBaseUrl);
+        // The document carries a credential in its WebSocket URL.
+        return request.reply.header('Cache-Control', 'no-store').send(document);
+      },
     }),
 
     defineRoute({
       method: 'GET',
       path: '/cdp/:session_id/json/list',
-      aliases: ['/cdp/:session_id/json/list/', '/cdp/:session_id/json', '/cdp/:session_id/json/'],
-      summary: 'DevTools target list of a session, routed through the gateway',
+      aliases: ['/cdp/:session_id/json'],
+      summary: 'DevTools target list of a session, routed through the gateway (a `cdp` session token, or an API key with `sessions:cdp`)',
       tag: 'CDP Gateway',
       auth: 'custom',
-      handler: (request, context) =>
-        context.gateway.describeTargets(gatewayAccess(request, context), request.wsBaseUrl),
+      handler: async (request, context) => {
+        const targets = await context.gateway.describeTargets(gatewayAccess(request, context), request.wsBaseUrl);
+        return request.reply.header('Cache-Control', 'no-store').send(targets);
+      },
     }),
   ];
 }

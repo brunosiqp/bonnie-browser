@@ -19,7 +19,7 @@ import { SessionEngine } from './engine/engine.js';
 import { CdpGateway, rejectUpgrade } from './gateway/gateway.js';
 import type { OtpInbox } from './identities/otp-inbox.js';
 import { IdentityService } from './identities/service.js';
-import { LiveView, type LiveViewOptions } from './liveview/liveview.js';
+import { LiveView, defaultFrameAncestors, type LiveViewOptions } from './liveview/liveview.js';
 import type { VideoEncoder } from './recording/encoder.js';
 import type { FrameFilter } from './recording/recorder.js';
 import { RecordingService } from './recording/service.js';
@@ -30,7 +30,7 @@ import { Store } from './store/store.js';
 import { TaskService } from './tasks/service.js';
 import { SessionTokenService } from './tokens/session-tokens.js';
 
-export const PLATFORM_VERSION = '1.0.0';
+export const PLATFORM_VERSION = '1.0.1';
 export const DEFAULT_PORT = 4780;
 
 export interface PlatformOptions {
@@ -64,6 +64,10 @@ export interface PlatformOptions {
     requestsPerMinute?: number;
     /** Session creations per minute per API key. Defaults to 60. */
     sessionCreationsPerMinute?: number;
+    /** Requests per minute per remote address on the routes that take no API key. Defaults to 600. */
+    unauthenticatedRequestsPerMinute?: number;
+    /** Agent access requests filed per minute per remote address. Defaults to 10. */
+    accessRequestsPerMinute?: number;
   };
   videoEncoder?: VideoEncoder;
   /** Runs before each recorded frame is written; see `FrameFilter`. */
@@ -159,8 +163,17 @@ export function createPlatform(options: PlatformOptions): Platform {
     { store, engine, apiKeys, maxConcurrentSessions: options.maxConcurrentSessions ?? 10 },
     options.resources,
   );
-  const gateway = new CdpGateway({ engine, tokens, apiKeys });
-  const liveView = new LiveView({ engine, tokens }, options.liveView);
+  const gateway = new CdpGateway({
+    engine,
+    tokens,
+    apiKeys,
+    sessionDirs: (session) => resources.files.directories(session),
+  });
+  // The live view may be framed by the platform itself and by the origins that may call the API.
+  const liveView = new LiveView(
+    { engine, tokens },
+    { ...options.liveView, frameAncestors: options.liveView?.frameAncestors ?? defaultFrameAncestors(options.allowedOrigins) },
+  );
 
   const db = new Db(store.database);
   // Identity, agent and task events reach webhook subscribers through the event bus.
@@ -225,6 +238,8 @@ export function createPlatform(options: PlatformOptions): Platform {
     originPolicy,
     requestLimiter: new RateLimiter('requests', options.rateLimit?.requestsPerMinute ?? 1200, 60_000),
     sessionLimiter: new RateLimiter('session-creation', options.rateLimit?.sessionCreationsPerMinute ?? 60, 60_000),
+    publicLimiter: new RateLimiter('unauthenticated', options.rateLimit?.unauthenticatedRequestsPerMinute ?? 600, 60_000),
+    pairingLimiter: new RateLimiter('agent-access-requests', options.rateLimit?.accessRequestsPerMinute ?? 10, 60_000),
   });
 
   // WebSocket endpoints share the HTTP server and the same Host / Origin rules.

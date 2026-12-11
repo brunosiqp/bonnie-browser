@@ -2,6 +2,7 @@
 export const RESOURCE_SCOPES = [
   'webhooks:read',
   'webhooks:write',
+  'events:read',
   'events:write',
   'batches:read',
   'batches:write',

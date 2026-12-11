@@ -148,6 +148,8 @@ export class Store {
       this.db.exec('PRAGMA foreign_keys = ON');
       this.db.exec('PRAGMA busy_timeout = 5000');
       migrate(this.db);
+      // Tokens that expired while the platform was not running are of no use to anyone.
+      this.db.prepare('DELETE FROM session_tokens WHERE expires_at <= ?').run(nowIso());
     } catch (error) {
       this.db.close();
       throw error;
@@ -630,6 +632,23 @@ export class Store {
       event.remoteAddress ?? null,
       event.detail === undefined ? null : JSON.stringify(event.detail),
     );
+  }
+
+  /**
+   * Removes audit events of one action recorded before `beforeIso`. Meant for
+   * the events anyone can cause without an API key; what holders of a key did
+   * is kept, and so are the events whose target is listed in `keepTargets`.
+   */
+  purgeAuditEvents(action: string, beforeIso: string, keepTargets: ReadonlySet<string> = new Set()): void {
+    if (keepTargets.size === 0) {
+      this.run('DELETE FROM audit_events WHERE action = ? AND actor IS NULL AND at < ?', action, beforeIso);
+      return;
+    }
+    const candidates = this.all('SELECT id, target FROM audit_events WHERE action = ? AND actor IS NULL AND at < ?', action, beforeIso);
+    for (const row of candidates) {
+      if (row.target !== null && keepTargets.has(str(row.target))) continue;
+      this.run('DELETE FROM audit_events WHERE id = ?', Number(row.id));
+    }
   }
 
   listAuditEvents(limit = 200): AuditEventRecord[] {

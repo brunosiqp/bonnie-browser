@@ -7,11 +7,25 @@ import { RESOURCE_SCOPES } from '../resources/scopes.js';
 
 export const PRIMARY_KEY_HEADER = 'bonnie-api-key';
 
-/** Scopes an API key can carry. `*` grants everything; `group:*` grants a whole group. */
+/** Header names always accepted as the API key, besides the primary one and the configured ones. */
+export const BUILTIN_KEY_HEADER_ALIASES = ['anchor-api-key'] as const;
+
+/**
+ * Scopes a route can require and an API key can carry. `*` grants everything;
+ * `group:*` grants a whole group.
+ *
+ * Access to a running session comes in three levels, each including the one
+ * before it: `sessions:view` (see what the session shows), `sessions:interact`
+ * (drive it through the control routes) and `sessions:cdp` (a DevTools
+ * Protocol connection or arbitrary code, which is full control of the session).
+ */
 export const API_SCOPES = [
+  'system:read',
   'sessions:read',
   'sessions:write',
-  'sessions:control',
+  'sessions:view',
+  'sessions:interact',
+  'sessions:cdp',
   'recordings:read',
   'recordings:write',
   'profiles:read',
@@ -35,14 +49,36 @@ export interface ApiKeyInput {
   scopes?: string[];
 }
 
+/**
+ * Scopes older keys may still carry. They are honoured, and can still be asked
+ * for when pairing an agent, but no route declares them.
+ */
+export const LEGACY_SCOPES = ['sessions:control'] as const;
+
+/** Every scope name a key may be issued with. */
+export const GRANTABLE_SCOPES: readonly string[] = [...API_SCOPES, ...LEGACY_SCOPES];
+
+/** What holding a scope grants besides itself. */
+const IMPLIED_SCOPES: Readonly<Record<string, readonly string[]>> = {
+  'sessions:interact': ['sessions:view'],
+  'sessions:cdp': ['sessions:interact', 'sessions:view'],
+  // The single session scope of 1.0.0: an umbrella over the three levels.
+  'sessions:control': ['sessions:cdp', 'sessions:interact', 'sessions:view'],
+};
+
+/** True when one held scope is, or includes, the required one. */
+export function scopeImplies(held: string, required: string): boolean {
+  if (held === '*' || held === required) return true;
+  if (held === `${required.split(':')[0]}:*`) return true;
+  return IMPLIED_SCOPES[held]?.includes(required) ?? false;
+}
+
 export function hasScope(granted: readonly string[], required: string): boolean {
-  if (granted.includes('*') || granted.includes(required)) return true;
-  const group = required.split(':')[0];
-  return granted.includes(`${group}:*`);
+  return granted.some((held) => scopeImplies(held, required));
 }
 
 /** For routes that need a second scope depending on what the request asks for. */
-export function requireScope(key: { scopes: readonly string[] } | null, required: string): void {
+export function requireScope(key: { scopes: readonly string[] } | null, required: ApiScope): void {
   if (!key) throw ApiError.unauthorized('Missing or invalid API key.');
   if (!hasScope(key.scopes, required)) throw ApiError.forbidden(`The API key does not grant ${required}.`);
 }
@@ -62,7 +98,8 @@ function single(value: string | string[] | undefined): string | undefined {
 
 /**
  * Reads the API key from a request: `bonnie-api-key`, then
- * `Authorization: Bearer`, then any configured compatibility header.
+ * `Authorization: Bearer`, then the built-in aliases, then any configured
+ * compatibility header.
  */
 export function extractApiKey(headers: IncomingHttpHeaders, compatHeaders: readonly string[] = []): string | null {
   const direct = single(headers[PRIMARY_KEY_HEADER])?.trim();
@@ -72,7 +109,7 @@ export function extractApiKey(headers: IncomingHttpHeaders, compatHeaders: reado
     const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
     if (match?.[1]) return match[1].trim();
   }
-  for (const name of compatHeaders) {
+  for (const name of [...BUILTIN_KEY_HEADER_ALIASES, ...compatHeaders]) {
     const value = single(headers[name])?.trim();
     if (value) return value;
   }

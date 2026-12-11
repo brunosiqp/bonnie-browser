@@ -2,6 +2,7 @@ import { ApiError } from '../errors.js';
 import { delay } from '../util/ids.js';
 import { type CdpClient, type CdpEvent } from './cdp-client.js';
 import { PointerState, type PageSend } from './input.js';
+import { PROTOCOL_NAVIGATION_SCHEMES, assertNavigableUrl, checkNavigationUrl } from './navigation-policy.js';
 
 export interface PageEntry {
   targetId: string;
@@ -32,6 +33,8 @@ export interface BrowserControllerOptions {
 }
 
 const INTERNAL_URL_PREFIXES = ['devtools://', 'chrome-extension://', 'chrome://', 'edge://'];
+/** What a browser shows in a tab opened by hand. */
+const NEW_TAB_PAGES = new Set(['chrome://newtab/', 'chrome://new-tab-page/', 'edge://newtab/']);
 
 /**
  * The platform's own protocol connection to a session. It tracks page targets,
@@ -50,6 +53,7 @@ export class BrowserController {
   private readonly bySession = new Map<string, PageEntry>();
   private readonly internalTargets = new Set<string>();
   private readonly attaching = new Map<string, Promise<void>>();
+  private readonly closingTargets = new Set<string>();
   private activeTargetId: string | null = null;
 
   private readonly frameListeners = new Set<FrameListener>();
@@ -71,7 +75,7 @@ export class BrowserController {
     const { targetInfos } = await this.client.send<{ targetInfos: Array<Record<string, unknown>> }>(
       'Target.getTargets',
     );
-    await Promise.all(targetInfos.map((info) => this.trackTarget(info)));
+    await Promise.all(targetInfos.map((info) => (this.closeIfOffLimits(info) ? undefined : this.trackTarget(info))));
     // A browser may start without any window; the API always needs a page.
     if (!this.activePage()) {
       const deadline = Date.now() + 3000;
@@ -189,7 +193,8 @@ export class BrowserController {
    * Opens a page. Internal pages are used for one-off tool calls: they are
    * hidden from the page list and never become the active page.
    */
-  async createPage(url: string, options: { internal?: boolean } = {}): Promise<PageEntry> {
+  async createPage(requested: string, options: { internal?: boolean } = {}): Promise<PageEntry> {
+    const url = assertNavigableUrl(requested);
     const { targetId } = await this.client.send<{ targetId: string }>('Target.createTarget', { url });
     if (options.internal) {
       this.internalTargets.add(targetId);
@@ -205,12 +210,17 @@ export class BrowserController {
     await this.client.send('Target.closeTarget', { targetId: page.targetId }).catch(() => undefined);
   }
 
-  /** Navigates and waits for the load event. */
+  /**
+   * Navigates and waits for the load event. Every address a caller of the API
+   * can name ends up here, so this is where it is held to what a session may
+   * load: web content, never a local file or a page of the browser itself.
+   */
   async navigate(
     page: PageEntry,
-    url: string,
+    requested: string,
     options: { timeoutMs?: number; partialOnTimeout?: boolean } = {},
   ): Promise<{ timedOut: boolean }> {
+    const url = assertNavigableUrl(requested);
     const timeoutMs = options.timeoutMs ?? 30_000;
     const loaded = this.client
       .waitForEvent(
@@ -337,11 +347,15 @@ export class BrowserController {
   private handleEvent(event: CdpEvent): void {
     if (!event.sessionId) {
       switch (event.method) {
-        case 'Target.targetCreated':
-          void this.trackTarget(event.params['targetInfo'] as Record<string, unknown>);
+        case 'Target.targetCreated': {
+          const info = event.params['targetInfo'] as Record<string, unknown>;
+          if (this.closeIfOffLimits(info)) break;
+          void this.trackTarget(info);
           break;
+        }
         case 'Target.targetInfoChanged': {
           const info = event.params['targetInfo'] as Record<string, unknown>;
+          if (this.closeIfOffLimits(info)) break;
           const page = this.pageMap.get(String(info['targetId']));
           if (page) {
             page.url = String(info['url'] ?? page.url);
@@ -399,6 +413,39 @@ export class BrowserController {
         // Keep delivering to the other subscribers.
       }
     }
+  }
+
+  /**
+   * Closes a page that shows an address no session may be on: a local file or
+   * a page of the browser itself. The checks on what callers ask for come
+   * first; this one judges where a page actually is, so it also holds for a
+   * page that was sent there by its own content or by an extension. Returns
+   * true when the page is being closed.
+   */
+  private closeIfOffLimits(info: Record<string, unknown>): boolean {
+    const targetId = String(info['targetId'] ?? '');
+    const url = String(info['url'] ?? '');
+    // A page that has not committed an address yet reports none.
+    if (this.closed || !targetId || info['type'] !== 'page' || url === '') return false;
+    // What the browser shows in place of a page that failed to load.
+    if (url.startsWith('chrome-error://')) return false;
+    if (checkNavigationUrl(url, PROTOCOL_NAVIGATION_SCHEMES).ok) return false;
+    if (this.closingTargets.has(targetId)) return true;
+    this.closingTargets.add(targetId);
+    void (async () => {
+      try {
+        // A browser exits with its last window, so a blank page is left behind; and a
+        // tab the person just opened by hand is replaced by a blank one rather than lost.
+        const others = [...this.pageMap.keys()].some((id) => id !== targetId && !this.closingTargets.has(id));
+        if (!others || NEW_TAB_PAGES.has(url)) {
+          await this.client.send('Target.createTarget', { url: 'about:blank' }).catch(() => undefined);
+        }
+        await this.client.send('Target.closeTarget', { targetId }).catch(() => undefined);
+      } finally {
+        this.closingTargets.delete(targetId);
+      }
+    })();
+    return true;
   }
 
   private trackTarget(info: Record<string, unknown>): Promise<void> {

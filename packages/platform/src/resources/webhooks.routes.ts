@@ -96,7 +96,7 @@ export function webhookRoutes(): RouteDefinition[] {
       tag: TAG,
       scope: 'webhooks:write',
       body: CreateWebhookSchema,
-      response: { description: 'Created (HTTP 201).', schema: WebhookWithSecretSchema },
+      response: { status: 201, description: 'Created.', schema: WebhookWithSecretSchema },
       handler: async ({ body, key, raw, reply }, { resources, store }) => {
         const { record, secret } = await resources.webhooks.create({
           url: body.url,
@@ -184,7 +184,8 @@ export function webhookRoutes(): RouteDefinition[] {
       scope: 'webhooks:write',
       body: TestWebhookSchema,
       response: {
-        description: 'Accepted (HTTP 202).',
+        status: 202,
+        description: 'Accepted.',
         schema: z.object({ external_event_id: z.string(), event_type: z.string() }),
       },
       handler: ({ params, body, reply }, { resources }) => {
@@ -238,9 +239,11 @@ export function coordinationRoutes(): RouteDefinition[] {
     defineRoute({
       method: 'POST',
       path: '/v1/events/:event_name/wait',
-      summary: 'Wait until an event is signalled (HTTP 408 on timeout)',
+      summary:
+        'Wait until an event is signalled (HTTP 408 on timeout). Event names are one namespace shared by every key: a waiter receives the data of whoever signals that name, so put nothing in a signal that not every holder of `events:read` may see',
       tag: 'Events',
-      scope: 'events:write',
+      // Waiting receives what another caller sent: it is the reading side.
+      scope: 'events:read',
       body: WaitSchema.optional(),
       response: { schema: z.object({ data: z.record(z.string(), z.unknown()) }) },
       handler: async ({ params, body }, { resources }) => {
@@ -254,7 +257,7 @@ export function coordinationRoutes(): RouteDefinition[] {
     defineRoute({
       method: 'POST',
       path: '/v1/events/:event_name',
-      summary: 'Signal an event, waking every caller waiting for it',
+      summary: 'Signal an event, waking every caller waiting for it. Event names are a namespace shared by every key; the data reaches every waiter on that name',
       tag: 'Events',
       scope: 'events:write',
       body: SignalSchema,

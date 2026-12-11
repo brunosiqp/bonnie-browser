@@ -255,7 +255,8 @@ export function issueCertificate(
       sequence(oid(0x55, 0x1d, 0x13), der(0x01, Buffer.from([0xff])), der(0x04, sequence(der(0x01, Buffer.from([0xff])))));
   const tbs = sequence(
     der(0xa0, integer(Buffer.from([2]))),
-    integer(randomBytes(8)),
+    // A leading zero byte would not be a minimal DER integer.
+    integer(Buffer.concat([Buffer.from([1 + (randomBytes(1)[0] ?? 0) % 0x7f]), randomBytes(7)])),
     ECDSA_SHA256,
     commonName(issuer?.name ?? name),
     sequence(utcTime(from), utcTime(to)),

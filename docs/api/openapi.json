@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bonnie Platform API",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Local automation platform of Bonnie Browser: browser sessions, low-level input control, tools, profiles, recordings, a CDP gateway and a live view.",
     "license": {
       "name": "Apache-2.0"
@@ -123,6 +123,16 @@
               }
             }
           },
+          "403": {
+            "description": "Host or origin not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error.",
             "content": {
@@ -151,12 +161,14 @@
             "bearer": []
           }
         ],
+        "x-required-scope": "system:read",
+        "description": "Requires the `system:read` scope.",
         "responses": {
           "200": {
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -166,7 +178,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`system:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -256,7 +268,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the credential does not grant this access.",
             "content": {
               "application/json": {
                 "schema": {
@@ -290,7 +302,7 @@
     },
     "/cdp/{session_id}/json/version": {
       "get": {
-        "summary": "DevTools version document of a session, routed through the gateway",
+        "summary": "DevTools version document of a session, routed through the gateway (a `cdp` session token, or an API key with `sessions:cdp`)",
         "tags": [
           "CDP Gateway"
         ],
@@ -321,7 +333,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the credential does not grant this access.",
             "content": {
               "application/json": {
                 "schema": {
@@ -355,7 +367,7 @@
     },
     "/cdp/{session_id}/json/list": {
       "get": {
-        "summary": "DevTools target list of a session, routed through the gateway",
+        "summary": "DevTools target list of a session, routed through the gateway (a `cdp` session token, or an API key with `sessions:cdp`)",
         "tags": [
           "CDP Gateway"
         ],
@@ -386,7 +398,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the credential does not grant this access.",
             "content": {
               "application/json": {
                 "schema": {
@@ -434,6 +446,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "tags",
@@ -649,7 +662,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -659,7 +672,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -723,6 +736,37 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `sessions:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "requestBody": {
           "required": false,
           "content": {
@@ -1182,7 +1226,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1192,7 +1236,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1258,6 +1302,37 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `sessions:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "requestBody": {
           "required": false,
           "content": {
@@ -1667,7 +1742,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1677,7 +1752,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1743,6 +1818,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "request_id",
@@ -1845,7 +1921,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1855,7 +1931,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1931,6 +2007,7 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "description": "Requires the `sessions:write` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -1959,7 +2036,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1969,7 +2046,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2035,6 +2112,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "tags",
@@ -2196,7 +2274,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2206,7 +2284,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2272,6 +2350,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "from_date",
@@ -2426,7 +2505,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2436,7 +2515,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2502,6 +2581,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -2597,7 +2677,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2607,7 +2687,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2681,6 +2761,7 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "description": "Requires the `sessions:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -2719,7 +2800,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2729,7 +2810,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2805,6 +2886,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -2845,7 +2927,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2855,7 +2937,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2929,6 +3011,7 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "description": "Requires the `sessions:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -2996,7 +3079,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3006,7 +3089,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3080,6 +3163,7 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "description": "Requires the `sessions:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -3113,7 +3197,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3123,7 +3207,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3198,7 +3282,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:read",
+        "x-required-scope": "sessions:view",
+        "description": "Requires the `sessions:view` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -3264,7 +3349,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3274,7 +3359,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3350,6 +3435,21 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:view",
+            "when": "a `live_view_read_only` token is minted for a session another key created"
+          },
+          {
+            "scope": "sessions:interact",
+            "when": "a `live_view` token is minted for a session another key created"
+          },
+          {
+            "scope": "sessions:cdp",
+            "when": "a `cdp` token is minted for a session another key created"
+          }
+        ],
+        "description": "Requires the `sessions:write` scope. Also requires `sessions:view` when a `live_view_read_only` token is minted for a session another key created. Also requires `sessions:interact` when a `live_view` token is minted for a session another key created. Also requires `sessions:cdp` when a `cdp` token is minted for a session another key created.",
         "parameters": [
           {
             "name": "session_id",
@@ -3497,7 +3597,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3507,7 +3607,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`, `sessions:view`, `sessions:interact`, `sessions:cdp`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3581,6 +3681,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -3656,7 +3757,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3666,7 +3767,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3742,6 +3843,7 @@
           }
         ],
         "x-required-scope": "sessions:read",
+        "description": "Requires the `sessions:read` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -3814,7 +3916,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3824,7 +3926,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3898,6 +4000,7 @@
           }
         ],
         "x-required-scope": "sessions:write",
+        "description": "Requires the `sessions:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -3944,7 +4047,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3954,7 +4057,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4029,7 +4132,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:view",
+        "description": "Requires the `sessions:view` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4053,7 +4157,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4063,7 +4167,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4138,7 +4242,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4219,7 +4324,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4229,7 +4334,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4304,7 +4409,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4375,7 +4481,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4385,7 +4491,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4460,7 +4566,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4531,7 +4638,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4541,7 +4648,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4616,7 +4723,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4687,7 +4795,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4697,7 +4805,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4772,7 +4880,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4835,7 +4944,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4845,7 +4954,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4920,7 +5029,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4999,7 +5109,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5009,7 +5119,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5084,7 +5194,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5162,7 +5273,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5172,7 +5283,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5247,7 +5358,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5311,7 +5423,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5321,7 +5433,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5396,7 +5508,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5466,7 +5579,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5476,7 +5589,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5551,7 +5664,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5590,7 +5704,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5600,7 +5714,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5673,7 +5787,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5732,7 +5847,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5742,7 +5857,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5817,7 +5932,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5848,7 +5964,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5858,7 +5974,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5933,7 +6049,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -5992,7 +6109,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6002,7 +6119,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6077,7 +6194,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -6137,7 +6255,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6147,7 +6265,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6223,6 +6341,7 @@
           }
         ],
         "x-required-scope": "recordings:write",
+        "description": "Requires the `recordings:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -6261,7 +6380,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6271,7 +6390,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`recordings:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6347,6 +6466,7 @@
           }
         ],
         "x-required-scope": "recordings:write",
+        "description": "Requires the `recordings:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -6385,7 +6505,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6395,7 +6515,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`recordings:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6471,6 +6591,7 @@
           }
         ],
         "x-required-scope": "recordings:read",
+        "description": "Requires the `recordings:read` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -6550,7 +6671,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6560,7 +6681,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`recordings:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6636,6 +6757,7 @@
           }
         ],
         "x-required-scope": "recordings:read",
+        "description": "Requires the `recordings:read` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -6689,7 +6811,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6699,7 +6821,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`recordings:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6775,6 +6897,7 @@
           }
         ],
         "x-required-scope": "recordings:write",
+        "description": "Requires the `recordings:write` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -6821,7 +6944,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6831,7 +6954,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`recordings:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6907,6 +7030,13 @@
           }
         ],
         "x-required-scope": "tools:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`sessionId` points the tool at an existing session"
+          }
+        ],
+        "description": "Requires the `tools:use` scope. Also requires `sessions:interact` when `sessionId` points the tool at an existing session.",
         "parameters": [
           {
             "name": "sessionId",
@@ -6995,7 +7125,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7005,7 +7135,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tools:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7071,6 +7201,13 @@
           }
         ],
         "x-required-scope": "tools:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`sessionId` points the tool at an existing session"
+          }
+        ],
+        "description": "Requires the `tools:use` scope. Also requires `sessions:interact` when `sessionId` points the tool at an existing session.",
         "parameters": [
           {
             "name": "sessionId",
@@ -7154,7 +7291,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7164,7 +7301,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tools:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7230,6 +7367,13 @@
           }
         ],
         "x-required-scope": "tools:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`sessionId` points the tool at an existing session"
+          }
+        ],
+        "description": "Requires the `tools:use` scope. Also requires `sessions:interact` when `sessionId` points the tool at an existing session.",
         "parameters": [
           {
             "name": "sessionId",
@@ -7329,7 +7473,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7339,7 +7483,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tools:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7405,6 +7549,11 @@
           }
         ],
         "x-required-scope": "profiles:write",
+        "x-required-scopes": [
+          "profiles:write",
+          "sessions:write"
+        ],
+        "description": "Requires the `profiles:write` and `sessions:write` scopes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7480,7 +7629,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7490,7 +7639,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`profiles:write`, `sessions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7554,6 +7703,7 @@
           }
         ],
         "x-required-scope": "profiles:read",
+        "description": "Requires the `profiles:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -7617,7 +7767,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7627,7 +7777,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`profiles:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7693,6 +7843,7 @@
           }
         ],
         "x-required-scope": "profiles:read",
+        "description": "Requires the `profiles:read` scope.",
         "parameters": [
           {
             "name": "name",
@@ -7749,7 +7900,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7759,7 +7910,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`profiles:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7833,6 +7984,7 @@
           }
         ],
         "x-required-scope": "profiles:write",
+        "description": "Requires the `profiles:write` scope.",
         "parameters": [
           {
             "name": "name",
@@ -7871,7 +8023,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7881,7 +8033,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`profiles:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7957,6 +8109,7 @@
           }
         ],
         "x-required-scope": "webhooks:write",
+        "description": "Requires the `webhooks:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7993,8 +8146,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Created (HTTP 201).",
+          "201": {
+            "description": "Created.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8066,7 +8219,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8076,7 +8229,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8140,6 +8293,7 @@
           }
         ],
         "x-required-scope": "webhooks:read",
+        "description": "Requires the `webhooks:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -8211,7 +8365,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8221,7 +8375,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8287,6 +8441,7 @@
           }
         ],
         "x-required-scope": "webhooks:read",
+        "description": "Requires the `webhooks:read` scope.",
         "parameters": [
           {
             "name": "id",
@@ -8357,7 +8512,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8367,7 +8522,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8441,6 +8596,7 @@
           }
         ],
         "x-required-scope": "webhooks:write",
+        "description": "Requires the `webhooks:write` scope.",
         "parameters": [
           {
             "name": "id",
@@ -8562,7 +8718,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8572,7 +8728,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8646,6 +8802,7 @@
           }
         ],
         "x-required-scope": "webhooks:write",
+        "description": "Requires the `webhooks:write` scope.",
         "parameters": [
           {
             "name": "id",
@@ -8676,7 +8833,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8686,7 +8843,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8762,6 +8919,7 @@
           }
         ],
         "x-required-scope": "webhooks:write",
+        "description": "Requires the `webhooks:write` scope.",
         "parameters": [
           {
             "name": "id",
@@ -8836,7 +8994,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8846,7 +9004,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8922,6 +9080,7 @@
           }
         ],
         "x-required-scope": "webhooks:write",
+        "description": "Requires the `webhooks:write` scope.",
         "parameters": [
           {
             "name": "id",
@@ -8953,8 +9112,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Accepted (HTTP 202).",
+          "202": {
+            "description": "Accepted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8986,7 +9145,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8996,7 +9155,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9072,6 +9231,7 @@
           }
         ],
         "x-required-scope": "webhooks:read",
+        "description": "Requires the `webhooks:read` scope.",
         "parameters": [
           {
             "name": "id",
@@ -9284,7 +9444,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9294,7 +9454,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`webhooks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9356,7 +9516,7 @@
     },
     "/v1/events/{event_name}/wait": {
       "post": {
-        "summary": "Wait until an event is signalled (HTTP 408 on timeout)",
+        "summary": "Wait until an event is signalled (HTTP 408 on timeout). Event names are one namespace shared by every key: a waiter receives the data of whoever signals that name, so put nothing in a signal that not every holder of `events:read` may see",
         "tags": [
           "Events"
         ],
@@ -9369,7 +9529,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "events:write",
+        "x-required-scope": "events:read",
+        "description": "Requires the `events:read` scope.",
         "parameters": [
           {
             "name": "event_name",
@@ -9431,7 +9592,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9441,7 +9602,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`events:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9503,7 +9664,7 @@
     },
     "/v1/events/{event_name}": {
       "post": {
-        "summary": "Signal an event, waking every caller waiting for it",
+        "summary": "Signal an event, waking every caller waiting for it. Event names are a namespace shared by every key; the data reaches every waiter on that name",
         "tags": [
           "Events"
         ],
@@ -9517,6 +9678,7 @@
           }
         ],
         "x-required-scope": "events:write",
+        "description": "Requires the `events:write` scope.",
         "parameters": [
           {
             "name": "event_name",
@@ -9587,7 +9749,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9597,7 +9759,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`events:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9673,6 +9835,7 @@
           }
         ],
         "x-required-scope": "batches:read",
+        "description": "Requires the `batches:read` scope.",
         "parameters": [
           {
             "name": "status",
@@ -9851,7 +10014,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9861,7 +10024,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`batches:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9925,6 +10088,37 @@
           }
         ],
         "x-required-scope": "batches:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `batches:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10366,7 +10560,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10376,7 +10570,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`batches:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10442,6 +10636,7 @@
           }
         ],
         "x-required-scope": "batches:read",
+        "description": "Requires the `batches:read` scope.",
         "parameters": [
           {
             "name": "batch_id",
@@ -10665,7 +10860,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10675,7 +10870,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`batches:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10749,6 +10944,7 @@
           }
         ],
         "x-required-scope": "batches:write",
+        "description": "Requires the `batches:write` scope.",
         "parameters": [
           {
             "name": "batch_id",
@@ -10831,7 +11027,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10841,7 +11037,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`batches:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10915,6 +11111,7 @@
           }
         ],
         "x-required-scope": "batches:write",
+        "description": "Requires the `batches:write` scope.",
         "parameters": [
           {
             "name": "batch_id",
@@ -10987,7 +11184,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10997,7 +11194,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`batches:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11073,6 +11270,37 @@
           }
         ],
         "x-required-scope": "batches:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `batches:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "parameters": [
           {
             "name": "batch_id",
@@ -11164,7 +11392,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11174,7 +11402,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`batches:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11250,6 +11478,7 @@
           }
         ],
         "x-required-scope": "volumes:write",
+        "description": "Requires the `volumes:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11352,7 +11581,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11362,7 +11591,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11426,6 +11655,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "include_deleted",
@@ -11554,7 +11784,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11564,7 +11794,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11630,6 +11860,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "name",
@@ -11712,7 +11943,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11722,7 +11953,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11798,6 +12029,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -11880,7 +12112,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11890,7 +12122,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11964,6 +12196,7 @@
           }
         ],
         "x-required-scope": "volumes:write",
+        "description": "Requires the `volumes:write` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -12010,7 +12243,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12020,7 +12253,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12096,6 +12329,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -12236,7 +12470,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12246,7 +12480,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12320,6 +12554,7 @@
           }
         ],
         "x-required-scope": "volumes:write",
+        "description": "Requires the `volumes:write` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -12385,7 +12620,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12395,7 +12630,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12469,6 +12704,7 @@
           }
         ],
         "x-required-scope": "volumes:write",
+        "description": "Requires the `volumes:write` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -12552,7 +12788,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12562,7 +12798,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12638,6 +12874,7 @@
           }
         ],
         "x-required-scope": "volumes:write",
+        "description": "Requires the `volumes:write` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -12735,7 +12972,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12745,7 +12982,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12821,6 +13058,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -12905,7 +13143,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12915,7 +13153,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12991,6 +13229,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -13079,7 +13318,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13089,7 +13328,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13165,6 +13404,7 @@
           }
         ],
         "x-required-scope": "volumes:read",
+        "description": "Requires the `volumes:read` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -13250,7 +13490,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13260,7 +13500,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13336,6 +13576,7 @@
           }
         ],
         "x-required-scope": "volumes:write",
+        "description": "Requires the `volumes:write` scope.",
         "parameters": [
           {
             "name": "volume_id",
@@ -13408,7 +13649,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13418,7 +13659,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`volumes:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13480,7 +13721,7 @@
     },
     "/v1/sessions/{sessionId}/uploads": {
       "post": {
-        "summary": "Upload a file to a session (multipart/form-data: file or volume_path, optional selector of a file input)",
+        "summary": "Upload a file to a session (multipart/form-data: file or volume_path, optional selector of a file input). `file_path` is relative to the session and is what `DOM.setFileInputFiles` takes through the gateway",
         "tags": [
           "Session Files"
         ],
@@ -13493,7 +13734,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:control",
+        "x-required-scope": "sessions:interact",
+        "description": "Requires the `sessions:interact` scope.",
         "parameters": [
           {
             "name": "sessionId",
@@ -13555,7 +13797,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13565,7 +13807,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13640,7 +13882,8 @@
             "bearer": []
           }
         ],
-        "x-required-scope": "sessions:read",
+        "x-required-scope": "sessions:view",
+        "description": "Requires the `sessions:view` scope.",
         "parameters": [
           {
             "name": "session_id",
@@ -13664,7 +13907,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13674,7 +13917,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13750,6 +13993,7 @@
           }
         ],
         "x-required-scope": "extensions:write",
+        "description": "Requires the `extensions:write` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -13798,7 +14042,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13808,7 +14052,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`extensions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13872,6 +14116,7 @@
           }
         ],
         "x-required-scope": "extensions:read",
+        "description": "Requires the `extensions:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -13923,7 +14168,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13933,7 +14178,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`extensions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13999,6 +14244,7 @@
           }
         ],
         "x-required-scope": "extensions:read",
+        "description": "Requires the `extensions:read` scope.",
         "parameters": [
           {
             "name": "id",
@@ -14081,7 +14327,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14091,7 +14337,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`extensions:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14165,6 +14411,7 @@
           }
         ],
         "x-required-scope": "extensions:write",
+        "description": "Requires the `extensions:write` scope.",
         "parameters": [
           {
             "name": "id",
@@ -14203,7 +14450,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14213,7 +14460,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`extensions:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14289,6 +14536,7 @@
           }
         ],
         "x-required-scope": "certificates:write",
+        "description": "Requires the `certificates:write` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -14344,7 +14592,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14354,7 +14602,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`certificates:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14418,6 +14666,7 @@
           }
         ],
         "x-required-scope": "certificates:read",
+        "description": "Requires the `certificates:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -14476,7 +14725,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14486,7 +14735,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`certificates:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14552,6 +14801,7 @@
           }
         ],
         "x-required-scope": "certificates:write",
+        "description": "Requires the `certificates:write` scope.",
         "parameters": [
           {
             "name": "name",
@@ -14590,7 +14840,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14600,7 +14850,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`certificates:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14676,6 +14926,7 @@
           }
         ],
         "x-required-scope": "integrations:write",
+        "description": "Requires the `integrations:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14787,7 +15038,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14797,7 +15048,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`integrations:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14861,6 +15112,7 @@
           }
         ],
         "x-required-scope": "integrations:read",
+        "description": "Requires the `integrations:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -14933,7 +15185,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14943,7 +15195,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15009,6 +15261,7 @@
           }
         ],
         "x-required-scope": "integrations:write",
+        "description": "Requires the `integrations:write` scope.",
         "parameters": [
           {
             "name": "integrationId",
@@ -15047,7 +15300,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15057,7 +15310,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`integrations:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15133,6 +15386,7 @@
           }
         ],
         "x-required-scope": "billing:read",
+        "description": "Requires the `billing:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -15263,7 +15517,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15273,7 +15527,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`billing:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15339,6 +15593,7 @@
           }
         ],
         "x-required-scope": "agent_access:read",
+        "description": "Requires the `agent_access:read` scope.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -15435,7 +15690,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15445,7 +15700,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent_access:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15535,8 +15790,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Created (HTTP 201).",
+          "201": {
+            "description": "Created.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15598,18 +15853,8 @@
               }
             }
           },
-          "401": {
-            "description": "Missing or invalid credential.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15720,7 +15965,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the credential does not grant this access.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15758,6 +16003,7 @@
           }
         ],
         "x-required-scope": "agent_access:write",
+        "description": "Requires the `agent_access:write` scope.",
         "parameters": [
           {
             "name": "request_id",
@@ -15877,7 +16123,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15887,7 +16133,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent_access:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15963,6 +16209,7 @@
           }
         ],
         "x-required-scope": "agent_access:write",
+        "description": "Requires the `agent_access:write` scope.",
         "parameters": [
           {
             "name": "request_id",
@@ -16052,7 +16299,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16062,7 +16309,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent_access:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16138,6 +16385,7 @@
           }
         ],
         "x-required-scope": "agent_access:write",
+        "description": "Requires the `agent_access:write` scope.",
         "parameters": [
           {
             "name": "request_id",
@@ -16176,7 +16424,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16186,7 +16434,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent_access:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16262,6 +16510,7 @@
           }
         ],
         "x-required-scope": "agent_access:read",
+        "description": "Requires the `agent_access:read` scope.",
         "parameters": [
           {
             "name": "appendixRef",
@@ -16277,7 +16526,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16287,7 +16536,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent_access:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16367,6 +16616,16 @@
               }
             }
           },
+          "403": {
+            "description": "Host or origin not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error.",
             "content": {
@@ -16396,6 +16655,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16440,7 +16700,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16450,7 +16710,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16514,6 +16774,7 @@
           }
         ],
         "x-required-scope": "identities:read",
+        "description": "Requires the `identities:read` scope.",
         "parameters": [
           {
             "name": "search",
@@ -16540,7 +16801,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16550,7 +16811,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16616,6 +16877,7 @@
           }
         ],
         "x-required-scope": "identities:read",
+        "description": "Requires the `identities:read` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -16631,7 +16893,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16641,7 +16903,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16715,6 +16977,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -16730,7 +16993,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16740,7 +17003,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16816,6 +17079,7 @@
           }
         ],
         "x-required-scope": "identities:read",
+        "description": "Requires the `identities:read` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -16850,7 +17114,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16860,7 +17124,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16936,6 +17200,7 @@
           }
         ],
         "x-required-scope": "identities:read",
+        "description": "Requires the `identities:read` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -16951,7 +17216,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16961,7 +17226,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17035,6 +17300,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -17208,7 +17474,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17218,7 +17484,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17294,6 +17560,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -17471,7 +17738,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17481,7 +17748,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17555,6 +17822,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -17578,7 +17846,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17588,7 +17856,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17664,6 +17932,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "applicationId",
@@ -17709,7 +17978,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17719,7 +17988,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17795,6 +18064,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17942,7 +18212,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17952,7 +18222,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18018,6 +18288,7 @@
           }
         ],
         "x-required-scope": "identities:read",
+        "description": "Requires the `identities:read` scope.",
         "parameters": [
           {
             "name": "identityId",
@@ -18033,7 +18304,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18043,7 +18314,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18117,6 +18388,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "identityId",
@@ -18249,7 +18521,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18259,7 +18531,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18333,6 +18605,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "identityId",
@@ -18348,7 +18621,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18358,7 +18631,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18434,6 +18707,7 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "description": "Requires the `identities:write` scope.",
         "parameters": [
           {
             "name": "identityId",
@@ -18471,7 +18745,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18481,7 +18755,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18557,6 +18831,11 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "x-required-scopes": [
+          "identities:write",
+          "sessions:interact"
+        ],
+        "description": "Requires the `identities:write` and `sessions:interact` scopes.",
         "parameters": [
           {
             "name": "session_id",
@@ -18601,7 +18880,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18611,7 +18890,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`identities:write`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18687,6 +18966,13 @@
           }
         ],
         "x-required-scope": "identities:read",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:view",
+            "when": "the session was created by another key"
+          }
+        ],
+        "description": "Requires the `identities:read` scope. Also requires `sessions:view` when the session was created by another key.",
         "parameters": [
           {
             "name": "session_id",
@@ -18702,7 +18988,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18712,7 +18998,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:read`, `sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18788,6 +19074,11 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "x-required-scopes": [
+          "identities:write",
+          "sessions:interact"
+        ],
+        "description": "Requires the `identities:write` and `sessions:interact` scopes.",
         "parameters": [
           {
             "name": "session_id",
@@ -18833,7 +19124,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18843,7 +19134,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`identities:write`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18919,6 +19210,13 @@
           }
         ],
         "x-required-scope": "identities:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:view",
+            "when": "the session was created by another key"
+          }
+        ],
+        "description": "Requires the `identities:write` scope. Also requires `sessions:view` when the session was created by another key.",
         "parameters": [
           {
             "name": "session_id",
@@ -18961,7 +19259,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18971,7 +19269,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`identities:write`, `sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19047,6 +19345,13 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`sessionId` lets the agent work in an existing session"
+          }
+        ],
+        "description": "Requires the `agent:use` scope. Also requires `sessions:interact` when `sessionId` lets the agent work in an existing session.",
         "parameters": [
           {
             "name": "sessionId",
@@ -19162,7 +19467,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19172,7 +19477,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19238,6 +19543,13 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:view",
+            "when": "the session was created by another key"
+          }
+        ],
+        "description": "Requires the `agent:use` scope. Also requires `sessions:view` when the session was created by another key.",
         "parameters": [
           {
             "name": "workflowId",
@@ -19253,7 +19565,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19263,7 +19575,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent:use`, `sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19339,6 +19651,11 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-required-scopes": [
+          "agent:use",
+          "sessions:interact"
+        ],
+        "description": "Requires the `agent:use` and `sessions:interact` scopes.",
         "parameters": [
           {
             "name": "sessionId",
@@ -19385,7 +19702,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19395,7 +19712,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`agent:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19469,6 +19786,13 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:view",
+            "when": "the session was created by another key"
+          }
+        ],
+        "description": "Requires the `agent:use` scope. Also requires `sessions:view` when the session was created by another key.",
         "parameters": [
           {
             "name": "sessionId",
@@ -19484,7 +19808,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19494,7 +19818,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent:use`, `sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19570,6 +19894,11 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-required-scopes": [
+          "agent:use",
+          "sessions:interact"
+        ],
+        "description": "Requires the `agent:use` and `sessions:interact` scopes.",
         "parameters": [
           {
             "name": "session_id",
@@ -19585,7 +19914,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19595,7 +19924,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`agent:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19671,6 +20000,11 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-required-scopes": [
+          "agent:use",
+          "sessions:interact"
+        ],
+        "description": "Requires the `agent:use` and `sessions:interact` scopes.",
         "parameters": [
           {
             "name": "session_id",
@@ -19686,7 +20020,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19696,7 +20030,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`agent:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19758,7 +20092,7 @@
     },
     "/v1/sessions/pending-interventions": {
       "get": {
-        "summary": "Requests for human help open in any session",
+        "summary": "Requests for human help open in the sessions the key may see (its own, or all of them with `sessions:view`)",
         "tags": [
           "Agent"
         ],
@@ -19772,12 +20106,13 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "description": "Requires the `agent:use` scope.",
         "responses": {
           "200": {
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19787,7 +20122,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent:use`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19853,6 +20188,13 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:view",
+            "when": "the session was created by another key"
+          }
+        ],
+        "description": "Requires the `agent:use` scope. Also requires `sessions:view` when the session was created by another key.",
         "parameters": [
           {
             "name": "session_id",
@@ -19868,7 +20210,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19878,7 +20220,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`agent:use`, `sessions:view`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19954,6 +20296,11 @@
           }
         ],
         "x-required-scope": "agent:use",
+        "x-required-scopes": [
+          "agent:use",
+          "sessions:interact"
+        ],
+        "description": "Requires the `agent:use` and `sessions:interact` scopes.",
         "parameters": [
           {
             "name": "session_id",
@@ -19998,7 +20345,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20008,7 +20355,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`agent:use`, `sessions:interact`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20084,6 +20431,7 @@
           }
         ],
         "x-required-scope": "llm:write",
+        "description": "Requires the `llm:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20166,7 +20514,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20176,7 +20524,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`llm:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20240,12 +20588,13 @@
           }
         ],
         "x-required-scope": "llm:read",
+        "description": "Requires the `llm:read` scope.",
         "responses": {
           "200": {
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20255,7 +20604,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`llm:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20321,6 +20670,7 @@
           }
         ],
         "x-required-scope": "llm:read",
+        "description": "Requires the `llm:read` scope.",
         "parameters": [
           {
             "name": "providerId",
@@ -20336,7 +20686,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20346,7 +20696,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`llm:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20420,6 +20770,7 @@
           }
         ],
         "x-required-scope": "llm:write",
+        "description": "Requires the `llm:write` scope.",
         "parameters": [
           {
             "name": "providerId",
@@ -20506,7 +20857,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20516,7 +20867,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`llm:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20590,6 +20941,7 @@
           }
         ],
         "x-required-scope": "llm:write",
+        "description": "Requires the `llm:write` scope.",
         "parameters": [
           {
             "name": "providerId",
@@ -20605,7 +20957,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20615,7 +20967,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`llm:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20691,6 +21043,37 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21921,7 +22304,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21931,7 +22314,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -21995,12 +22378,13 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "responses": {
           "200": {
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22010,7 +22394,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22076,6 +22460,45 @@
           }
         ],
         "x-required-scope": "tasks:run",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`session_id` runs the task in an existing session"
+          },
+          {
+            "scope": "sessions:cdp",
+            "when": "`session_id` is given and the task has `code` steps"
+          },
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:run` scope. Also requires `sessions:interact` when `session_id` runs the task in an existing session. Also requires `sessions:cdp` when `session_id` is given and the task has `code` steps. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "requestBody": {
           "required": false,
           "content": {
@@ -23666,7 +24089,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23676,7 +24099,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:run`, `sessions:interact`, `sessions:cdp`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23742,6 +24165,45 @@
           }
         ],
         "x-required-scope": "tasks:run",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`session_id` runs the task in an existing session"
+          },
+          {
+            "scope": "sessions:cdp",
+            "when": "`session_id` is given and the task has `code` steps"
+          },
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:run` scope. Also requires `sessions:interact` when `session_id` runs the task in an existing session. Also requires `sessions:cdp` when `session_id` is given and the task has `code` steps. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "parameters": [
           {
             "name": "taskName",
@@ -24166,7 +24628,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24176,7 +24638,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:run`, `sessions:interact`, `sessions:cdp`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -24252,6 +24714,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -24267,7 +24730,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24277,7 +24740,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -24351,6 +24814,37 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "parameters": [
           {
             "name": "taskId",
@@ -25598,7 +26092,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25608,7 +26102,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25682,6 +26176,7 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -25697,7 +26192,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25707,7 +26202,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25783,6 +26278,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -25798,7 +26294,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25808,7 +26304,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25884,6 +26380,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -25899,7 +26396,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25909,7 +26406,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25985,6 +26482,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -26000,7 +26498,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -26010,7 +26508,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -26084,6 +26582,37 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "x-conditional-scopes": [
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:write` scope. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "parameters": [
           {
             "name": "taskId",
@@ -27289,7 +27818,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27299,7 +27828,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -27375,6 +27904,7 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -27417,7 +27947,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27427,7 +27957,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -27503,6 +28033,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -27538,7 +28069,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27548,7 +28079,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -27624,6 +28155,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -27647,7 +28179,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27657,7 +28189,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -27733,6 +28265,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -27756,7 +28289,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27766,7 +28299,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -27840,6 +28373,45 @@
           }
         ],
         "x-required-scope": "tasks:run",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`session_id` runs the task in an existing session"
+          },
+          {
+            "scope": "sessions:cdp",
+            "when": "`session_id` is given and the task has `code` steps"
+          },
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:run` scope. Also requires `sessions:interact` when `session_id` runs the task in an existing session. Also requires `sessions:cdp` when `session_id` is given and the task has `code` steps. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "parameters": [
           {
             "name": "taskId",
@@ -28272,7 +28844,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28282,7 +28854,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:run`, `sessions:interact`, `sessions:cdp`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -28356,6 +28928,7 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -28379,7 +28952,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28389,7 +28962,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -28465,6 +29038,45 @@
           }
         ],
         "x-required-scope": "tasks:run",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:interact",
+            "when": "`session_id` runs the task in an existing session"
+          },
+          {
+            "scope": "sessions:cdp",
+            "when": "`session_id` is given and the task has `code` steps"
+          },
+          {
+            "scope": "identities:read",
+            "when": "the session configuration carries `identities`"
+          },
+          {
+            "scope": "profiles:read",
+            "when": "the session configuration names a `browser.profile`"
+          },
+          {
+            "scope": "profiles:write",
+            "when": "the profile is used with `persist` (in addition to `profiles:read`)"
+          },
+          {
+            "scope": "extensions:read",
+            "when": "the session configuration lists `browser.extensions`"
+          },
+          {
+            "scope": "volumes:read",
+            "when": "the session configuration mounts a `browser.volume` read-only"
+          },
+          {
+            "scope": "volumes:write",
+            "when": "the session configuration mounts a `browser.volume` read-write (the default)"
+          },
+          {
+            "scope": "integrations:read",
+            "when": "the session configuration lists `integrations`"
+          }
+        ],
+        "description": "Requires the `tasks:run` scope. Also requires `sessions:interact` when `session_id` runs the task in an existing session. Also requires `sessions:cdp` when `session_id` is given and the task has `code` steps. Also requires `identities:read` when the session configuration carries `identities`. Also requires `profiles:read` when the session configuration names a `browser.profile`. Also requires `profiles:write` when the profile is used with `persist` (in addition to `profiles:read`). Also requires `extensions:read` when the session configuration lists `browser.extensions`. Also requires `volumes:read` when the session configuration mounts a `browser.volume` read-only. Also requires `volumes:write` when the session configuration mounts a `browser.volume` read-write (the default). Also requires `integrations:read` when the session configuration lists `integrations`.",
         "parameters": [
           {
             "name": "taskId",
@@ -28889,7 +29501,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28899,7 +29511,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:run`, `sessions:interact`, `sessions:cdp`, `identities:read`, `profiles:read`, `profiles:write`, `extensions:read`, `volumes:read`, `volumes:write`, `integrations:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -28975,6 +29587,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "runId",
@@ -28990,7 +29603,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29000,7 +29613,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -29076,12 +29689,13 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "responses": {
           "200": {
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29091,7 +29705,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -29157,6 +29771,7 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "parameters": [
           {
             "name": "taskId",
@@ -29172,7 +29787,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29182,7 +29797,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -29258,6 +29873,13 @@
           }
         ],
         "x-required-scope": "tools:use",
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:cdp",
+            "when": "`sessionId` runs the code in an existing session"
+          }
+        ],
+        "description": "Requires the `tools:use` scope. Also requires `sessions:cdp` when `sessionId` runs the code in an existing session.",
         "parameters": [
           {
             "name": "sessionId",
@@ -29309,7 +29931,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29319,7 +29941,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tools:use`, `sessions:cdp`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -29385,6 +30007,7 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -30210,7 +30833,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30220,7 +30843,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30284,6 +30907,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "host",
@@ -30310,7 +30934,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30320,7 +30944,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30386,6 +31010,7 @@
           }
         ],
         "x-required-scope": "tasks:read",
+        "description": "Requires the `tasks:read` scope.",
         "parameters": [
           {
             "name": "actionId",
@@ -30401,7 +31026,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30411,7 +31036,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:read`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30485,6 +31110,7 @@
           }
         ],
         "x-required-scope": "tasks:write",
+        "description": "Requires the `tasks:write` scope.",
         "parameters": [
           {
             "name": "actionId",
@@ -30500,7 +31126,7 @@
             "description": "Success."
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30510,7 +31136,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks the required scope (`tasks:write`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30586,6 +31212,17 @@
           }
         ],
         "x-required-scope": "tasks:run",
+        "x-required-scopes": [
+          "tasks:run",
+          "sessions:interact"
+        ],
+        "x-conditional-scopes": [
+          {
+            "scope": "sessions:cdp",
+            "when": "the action has `code` steps"
+          }
+        ],
+        "description": "Requires the `tasks:run` and `sessions:interact` scopes. Also requires `sessions:cdp` when the action has `code` steps.",
         "parameters": [
           {
             "name": "actionId",
@@ -30639,7 +31276,7 @@
             }
           },
           "401": {
-            "description": "Missing or invalid credential.",
+            "description": "Missing or invalid API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30649,7 +31286,7 @@
             }
           },
           "403": {
-            "description": "Host or origin not allowed, or the credential lacks the required scope.",
+            "description": "Host or origin not allowed, or the API key lacks one of the required scopes (`tasks:run`, `sessions:interact`, `sessions:cdp`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -31106,9 +31743,12 @@
     }
   },
   "x-api-key-scopes": [
+    "system:read",
     "sessions:read",
     "sessions:write",
-    "sessions:control",
+    "sessions:view",
+    "sessions:interact",
+    "sessions:cdp",
     "recordings:read",
     "recordings:write",
     "profiles:read",
@@ -31116,6 +31756,7 @@
     "tools:use",
     "webhooks:read",
     "webhooks:write",
+    "events:read",
     "events:write",
     "batches:read",
     "batches:write",
@@ -31139,5 +31780,8 @@
     "llm:read",
     "llm:write",
     "*"
+  ],
+  "x-legacy-api-key-scopes": [
+    "sessions:control"
   ]
 }

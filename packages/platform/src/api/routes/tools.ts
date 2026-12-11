@@ -56,8 +56,8 @@ async function withToolPage<T>(
     }
   }
 
-  // Acting inside a session someone else started is session control, not just tool use.
-  requireScope(options.key, 'sessions:control');
+  // Acting inside a session someone else started drives that session; it is more than tool use.
+  requireScope(options.key, 'sessions:interact');
   const session = context.engine.requireReady(options.sessionId);
   context.engine.touch(session.id);
   const controller = session.controller;
@@ -87,6 +87,10 @@ async function withToolPage<T>(
   return work(controller, page);
 }
 
+const conditionalScopes: RouteDefinition['conditionalScopes'] = [
+  { scope: 'sessions:interact', when: '`sessionId` points the tool at an existing session' },
+];
+
 export function toolRoutes(): RouteDefinition[] {
   return [
     defineRoute({
@@ -95,6 +99,7 @@ export function toolRoutes(): RouteDefinition[] {
       summary: 'Fetch the rendered content of a page as HTML or Markdown',
       tag: TAG,
       scope: 'tools:use',
+      conditionalScopes,
       query: ToolSessionQuerySchema,
       body: FetchWebpageSchema.optional(),
       response: { contentTypes: ['text/html', 'text/markdown', 'text/plain'] },
@@ -144,6 +149,7 @@ export function toolRoutes(): RouteDefinition[] {
       summary: 'Take a screenshot of a page',
       tag: TAG,
       scope: 'tools:use',
+      conditionalScopes,
       query: ToolSessionQuerySchema,
       body: ToolScreenshotSchema.optional(),
       response: { contentTypes: ['image/png', 'image/jpeg'] },
@@ -202,6 +208,7 @@ export function toolRoutes(): RouteDefinition[] {
       summary: 'Print a page to PDF',
       tag: TAG,
       scope: 'tools:use',
+      conditionalScopes,
       query: ToolSessionQuerySchema,
       body: PagePdfSchema.optional(),
       response: { contentTypes: ['application/pdf'] },

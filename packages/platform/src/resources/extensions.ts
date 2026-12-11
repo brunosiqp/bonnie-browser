@@ -1,4 +1,5 @@
-import { readFile, rm } from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { defineRoute, type RouteDefinition } from '../api/route.js';
@@ -33,6 +34,79 @@ export function ensureExtensionSchema(db: Db): void {
       updated_at TEXT NOT NULL
     );
   `);
+}
+
+const ALL_URLS = '<all_urls>';
+/** What `<all_urls>` is narrowed to: every web address, and nothing else. */
+const WEB_URLS = '*://*/*';
+const PATTERN_LISTS = ['permissions', 'host_permissions', 'optional_permissions', 'optional_host_permissions'];
+
+function confinePatterns(value: unknown): { value: unknown; changed: boolean } {
+  if (!Array.isArray(value)) return { value, changed: false };
+  const kept: unknown[] = [];
+  let changed = false;
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      kept.push(entry);
+      continue;
+    }
+    const pattern = entry.trim();
+    if (/^file:/i.test(pattern)) {
+      changed = true;
+      continue;
+    }
+    const narrowed = pattern.toLowerCase() === ALL_URLS ? WEB_URLS : entry;
+    if (narrowed !== entry) changed = true;
+    if (kept.includes(narrowed)) changed = true;
+    else kept.push(narrowed);
+  }
+  return { value: kept, changed };
+}
+
+/**
+ * Limits an extension manifest to the web. An extension loaded from the
+ * command line is given access to local files wherever its manifest asks for
+ * every address, so the manifest a session loads never asks for that: patterns
+ * for local files are removed and `<all_urls>` becomes `*://*\/*`, in the
+ * permission lists and in the match lists of content scripts. A content
+ * script left without any address to run on is removed.
+ */
+export function confineExtensionManifest(manifest: Record<string, unknown>): { manifest: Record<string, unknown>; changed: boolean } {
+  const result: Record<string, unknown> = { ...manifest };
+  let changed = false;
+  for (const key of PATTERN_LISTS) {
+    const confined = confinePatterns(result[key]);
+    if (confined.changed) {
+      result[key] = confined.value;
+      changed = true;
+    }
+  }
+  const scripts = result['content_scripts'];
+  if (Array.isArray(scripts)) {
+    const kept: unknown[] = [];
+    for (const script of scripts) {
+      if (typeof script !== 'object' || script === null || Array.isArray(script)) {
+        kept.push(script);
+        continue;
+      }
+      const entry = script as Record<string, unknown>;
+      const confined = confinePatterns(entry['matches']);
+      if (!confined.changed) {
+        kept.push(script);
+        continue;
+      }
+      changed = true;
+      if ((confined.value as unknown[]).length > 0) kept.push({ ...entry, matches: confined.value });
+    }
+    if (changed) result['content_scripts'] = kept;
+  }
+  return { manifest: changed ? result : manifest, changed };
+}
+
+function parseManifest(text: string): Record<string, unknown> {
+  const manifest = JSON.parse(text.replace(/^﻿/, '')) as unknown;
+  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) throw new Error('not an object');
+  return manifest as Record<string, unknown>;
 }
 
 /**
@@ -112,6 +186,12 @@ export class ExtensionService {
       ) {
         throw ApiError.badRequest('manifest.json must declare manifest_version (2 or 3), name and version.');
       }
+      // What is stored and loaded is the manifest limited to the web.
+      const confined = confineExtensionManifest(manifest);
+      if (confined.changed) {
+        manifest = confined.manifest;
+        await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+      }
       const now = new Date().toISOString();
       this.db.run(
         'INSERT INTO extensions (id, name, manifest, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
@@ -140,6 +220,25 @@ export class ExtensionService {
     this.db.run('DELETE FROM extensions WHERE id = ?', id);
   }
 
+  /**
+   * Makes sure the manifest on disk is limited to the web before it is loaded.
+   * Extensions are confined when they are uploaded; this covers the ones that
+   * were stored before that was the case.
+   */
+  private confineStored(id: string, dir: string): void {
+    const file = path.join(dir, 'manifest.json');
+    let manifest: Record<string, unknown>;
+    try {
+      manifest = parseManifest(readFileSync(file, 'utf8'));
+    } catch {
+      throw new ApiError(500, `The manifest of extension ${id} cannot be read.`);
+    }
+    const confined = confineExtensionManifest(manifest);
+    if (!confined.changed) return;
+    writeFileSync(file, JSON.stringify(confined.manifest, null, 2));
+    this.db.run('UPDATE extensions SET manifest = ?, updated_at = ? WHERE id = ?', JSON.stringify(confined.manifest), new Date().toISOString(), id);
+  }
+
   /** Command line switches that load the given extensions into a session. */
   launchArgs(sessionId: string, ids: string[]): string[] {
     const unique = [...new Set(ids)];
@@ -149,6 +248,7 @@ export class ExtensionService {
       const dir = this.dir(id);
       // The switch takes a comma separated list and has no escaping.
       if (dir.includes(',')) throw new ApiError(500, 'Extensions cannot be loaded from a data directory whose path contains a comma.');
+      this.confineStored(id, dir);
       return dir;
     });
     this.inUse.set(sessionId, unique);

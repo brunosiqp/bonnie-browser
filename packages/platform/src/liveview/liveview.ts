@@ -11,8 +11,25 @@ import type { SessionTokenService } from '../tokens/session-tokens.js';
 import { renderLiveViewPage, type LiveViewPage } from './page.js';
 
 export interface LiveViewOptions {
-  /** CSP `frame-ancestors` sources. Defaults to `*`: the page is embeddable, the token gates access. */
+  /**
+   * CSP `frame-ancestors` sources: who may embed the live view in a frame.
+   * Defaults to `'self'` plus the platform's `allowedOrigins`. List more
+   * origins to embed it elsewhere; `['*']` lets any page embed it.
+   */
   frameAncestors?: string[];
+}
+
+/** A CSP source expression: no separators that could start another directive or header value. */
+const CSP_SOURCE = /^[A-Za-z0-9'*][A-Za-z0-9'*:/.\-_[\]]*$/;
+
+/** The `frame-ancestors` sources that are safe to put in the header; anything else is left out. */
+export function sanitizeFrameAncestors(sources: readonly string[]): string[] {
+  return [...new Set(sources.map((source) => source.trim().replace(/\/+$/, '')).filter((source) => CSP_SOURCE.test(source)))];
+}
+
+/** Who may frame the live view when nothing else is configured: the platform and its allowed origins. */
+export function defaultFrameAncestors(allowedOrigins: readonly string[] = []): string[] {
+  return sanitizeFrameAncestors(["'self'", ...allowedOrigins]);
 }
 
 export interface LiveViewDeps {
@@ -84,7 +101,8 @@ export class LiveView {
   /** Serves `/live/<sessionId>?token=...`. Opening the page does not use up a single-use token. */
   page(sessionId: string, token: string | null, remoteAddress: string | undefined, host: string): LiveViewPage {
     this.authorize(sessionId, token, remoteAddress, false);
-    return renderLiveViewPage(randomBytes(18).toString('base64'), host, this.options.frameAncestors);
+    const ancestors = sanitizeFrameAncestors(this.options.frameAncestors ?? defaultFrameAncestors());
+    return renderLiveViewPage(randomBytes(18).toString('base64'), host, ancestors);
   }
 
   static parseSocketPath(pathname: string): string | null {

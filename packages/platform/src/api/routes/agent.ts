@@ -1,13 +1,19 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { z } from 'zod';
 import type { HumanInterventionRequest } from '../../agent/interventions.js';
 import { LLM_PROVIDER_KINDS, type LlmProviderRecord } from '../../agent/llm-registry.js';
 import type { AgentRunRecord, WebTaskOutcome } from '../../agent/service.js';
 import { ApiError } from '../../errors.js';
+import { isMultipartRequest, receiveForm } from '../../resources/multipart.js';
 import { requireScope } from '../auth.js';
 import { defineRoute, type RouteDefinition } from '../route.js';
+import { SESSION_VIEW_CONDITION, hasSessionAccess, requireSessionAccess } from '../session-scopes.js';
 
 const AGENT = 'Agent';
 const PROVIDERS = 'Language model providers';
+/** Files accepted in one upload request. */
+const MAX_AGENT_FILES = 50;
 
 const WebTaskSchema = z.object({
   prompt: z.string().min(1).max(20_000),
@@ -107,10 +113,11 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Let the agent carry out a task in a browser session',
       tag: AGENT,
       scope: 'agent:use',
+      conditionalScopes: [{ scope: 'sessions:interact', when: '`sessionId` lets the agent work in an existing session' }],
       query: SessionQuerySchema,
       body: WebTaskSchema,
       handler: async ({ query, body, key }, context) => {
-        if (query.sessionId) requireScope(key, 'sessions:control');
+        if (query.sessionId) requireScope(key, 'sessions:interact');
         const { async: background, ...input } = body;
         const started = await context.agent.start(input, { sessionId: query.sessionId, apiKeyId: key?.id ?? null });
         if (background) {
@@ -126,9 +133,12 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Status, result and transcript of an agent run',
       tag: AGENT,
       scope: 'agent:use',
-      handler: ({ params }, context) => {
+      // The transcript is what happened in the session of the run.
+      conditionalScopes: SESSION_VIEW_CONDITION,
+      handler: ({ params, key }, context) => {
         const run = context.agent.getRun(params['workflowId'] ?? '');
         if (!run) throw ApiError.notFound('Workflow not found.');
+        requireSessionAccess(context, key, run.sessionId, 'sessions:view');
         return { data: runStatus(run) };
       },
     }),
@@ -139,27 +149,36 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Upload files the agent of a session can attach to forms',
       tag: AGENT,
       scope: 'agent:use',
+      // The files land inside a running session.
+      alsoRequires: ['sessions:interact'],
       query: z.object({ extract: z.enum(['true', 'false']).optional(), filename: z.string().max(255).optional() }),
       handler: async ({ params, query, body, raw }, context) => {
-        const sessionId = params['sessionId'] ?? '';
-        const multipart = raw as typeof raw & {
-          isMultipart?: () => boolean;
-          parts?: (options?: { limits?: Record<string, number> }) => AsyncIterable<{ type: string; filename?: string; toBuffer?: () => Promise<Buffer> }>;
-        };
-        let uploads: { filename: string; data: Buffer }[] = [];
-        if (multipart.isMultipart?.() && multipart.parts) {
-          for await (const part of multipart.parts({ limits: { fileSize: 256 * 1024 * 1024, files: 50 } })) {
-            if (part.type === 'file' && part.toBuffer) uploads.push({ filename: part.filename || 'upload.bin', data: await part.toBuffer() });
+        const session = context.engine.requireReady(params['sessionId'] ?? '');
+        const extract = query.extract !== 'false';
+        const maxFileBytes = context.resources.files.maxUploadBytes;
+        const names: string[] = [];
+        if (isMultipartRequest(raw)) {
+          // Each file goes to disk first and is handed over one at a time.
+          const form = await receiveForm(raw, {
+            tmpDir: path.join(session.workDir, 'incoming'),
+            maxFileBytes,
+            maxFiles: MAX_AGENT_FILES,
+          });
+          try {
+            if (form.files.length === 0) throw ApiError.badRequest('The request carries no file.');
+            for (const file of form.files) {
+              const upload = { filename: file.filename || 'upload.bin', data: await readFile(file.tmpPath) };
+              names.push(...(await context.agent.saveFile(session.id, upload, extract)));
+            }
+          } finally {
+            await form.discard();
           }
         } else if (Buffer.isBuffer(body)) {
-          uploads = [{ filename: query.filename ?? 'upload.bin', data: body }];
+          if (body.length === 0) throw ApiError.badRequest('The request carries no file.');
+          if (body.length > maxFileBytes) throw new ApiError(413, `The file is larger than the limit of ${maxFileBytes} bytes.`);
+          names.push(...(await context.agent.saveFile(session.id, { filename: query.filename ?? 'upload.bin', data: body }, extract)));
         } else {
           throw ApiError.badRequest('Send the files as multipart/form-data, or one file as application/octet-stream.');
-        }
-        if (uploads.length === 0) throw ApiError.badRequest('The request carries no file.');
-        const names: string[] = [];
-        for (const upload of uploads) {
-          names.push(...(await context.agent.saveFile(sessionId, { filename: upload.filename, data: upload.data }, query.extract !== 'false')));
         }
         return { data: { status: 'success', files: names } };
       },
@@ -170,7 +189,9 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'List the files uploaded for the agent of a session',
       tag: AGENT,
       scope: 'agent:use',
-      handler: async ({ params }, context) => {
+      conditionalScopes: SESSION_VIEW_CONDITION,
+      handler: async ({ params, key }, context) => {
+        requireSessionAccess(context, key, params['sessionId'], 'sessions:view');
         const files = await context.agent.listFiles(params['sessionId'] ?? '');
         return { data: { count: files.length, files } };
       },
@@ -181,6 +202,7 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Pause the agent of a session between steps',
       tag: AGENT,
       scope: 'agent:use',
+      alsoRequires: ['sessions:interact'],
       handler: ({ params }, context) => {
         context.agent.pause(params['session_id'] ?? '');
         return { data: { status: 'success' } };
@@ -192,6 +214,7 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Resume a paused agent',
       tag: AGENT,
       scope: 'agent:use',
+      alsoRequires: ['sessions:interact'],
       handler: ({ params }, context) => {
         context.agent.resume(params['session_id'] ?? '');
         return { data: { status: 'success' } };
@@ -200,11 +223,14 @@ export function agentRoutes(): RouteDefinition[] {
     defineRoute({
       method: 'GET',
       path: '/v1/sessions/pending-interventions',
-      summary: 'Requests for human help open in any session',
+      summary: 'Requests for human help open in the sessions the key may see (its own, or all of them with `sessions:view`)',
       tag: AGENT,
       scope: 'agent:use',
-      handler: (_request, context) => {
-        const items = context.agent.interventions.list().map(intervention);
+      handler: ({ key }, context) => {
+        const items = context.agent.interventions
+          .list()
+          .filter((request) => hasSessionAccess(context, key, request.sessionId, 'sessions:view'))
+          .map(intervention);
         return { data: { count: items.length, items } };
       },
     }),
@@ -214,8 +240,10 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Requests for human help open in a session',
       tag: AGENT,
       scope: 'agent:use',
-      handler: ({ params }, context) => {
+      conditionalScopes: SESSION_VIEW_CONDITION,
+      handler: ({ params, key }, context) => {
         const sessionId = params['session_id'] ?? '';
+        requireSessionAccess(context, key, sessionId, 'sessions:view');
         if (!context.engine.get(sessionId) && !context.store.getSession(sessionId)) throw ApiError.notFound('Session not found.');
         const items = context.agent.interventions.list(sessionId).map(intervention);
         return { data: { paused: context.agent.interventions.isPaused(sessionId), count: items.length, items } };
@@ -227,6 +255,8 @@ export function agentRoutes(): RouteDefinition[] {
       summary: 'Answer a request for human help',
       tag: AGENT,
       scope: 'agent:use',
+      // The answer is typed into the session by the agent.
+      alsoRequires: ['sessions:interact'],
       body: z.object({ request_id: z.string().optional(), response: z.unknown() }),
       handler: ({ params, body }, context) => {
         if (!context.agent.interventions.respond(params['session_id'] ?? '', body.request_id, body.response ?? null)) {
