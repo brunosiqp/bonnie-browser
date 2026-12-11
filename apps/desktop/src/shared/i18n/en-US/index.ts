@@ -12,13 +12,13 @@ import { menus } from './menus';
 import { newtab } from './newtab';
 import { passwords } from './passwords';
 import { permissions } from './permissions';
-import { profiles } from './profiles';
 import { settings } from './settings';
 import { shortcuts } from './shortcuts';
 import { updates } from './updates';
+import { userProfiles } from './user-profiles';
 
 /** The areas by name; a key always starts with the name of its area. */
-export const areas = { about, bookmarks, chrome, dashboard, diagnostics, downloads, errors, extensions, history, menus, newtab, passwords, permissions, profiles, settings, shortcuts, updates };
+export const areas = { about, bookmarks, chrome, dashboard, diagnostics, downloads, errors, extensions, history, menus, newtab, passwords, permissions, settings, shortcuts, updates, userProfiles };
 
 export const enUS = {
   ...about,
@@ -34,8 +34,8 @@ export const enUS = {
   ...newtab,
   ...passwords,
   ...permissions,
-  ...profiles,
   ...settings,
   ...shortcuts,
   ...updates,
+  ...userProfiles,
 };

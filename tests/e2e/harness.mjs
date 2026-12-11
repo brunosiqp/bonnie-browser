@@ -86,6 +86,15 @@ export async function launchApp({ userData, args = [], env = {} } = {}) {
     return s.tabs.find((t) => t.id === s.activeTabId);
   };
   const pageByUrl = (predicate) => until(() => pages().find((p) => predicate(p.url())), { label: 'page' });
+  /** Every browser window that is open: the page of its chrome and the state it reports. */
+  const windows = async () => {
+    const list = [];
+    for (const page of pages().filter((p) => p.url().endsWith('/index.html'))) {
+      const windowState = await page.evaluate(() => window.bonnie?.cmd({ type: 'ready' })).catch(() => null);
+      if (windowState) list.push({ ui: page, state: windowState, cmd: (command) => page.evaluate((c) => window.bonnie.cmd(c), command) });
+    }
+    return list;
+  };
   const close = async () => {
     await browser.close().catch(() => {});
     child.kill();
@@ -93,7 +102,7 @@ export async function launchApp({ userData, args = [], env = {} } = {}) {
     // Helper processes release the single-instance lock a moment after the main process exits.
     await sleep(1500);
   };
-  return { browser, ui, cmd, state, activeTab, pages, pageByUrl, close, child, port };
+  return { browser, ui, cmd, state, activeTab, pages, pageByUrl, windows, close, child, exited, port };
 }
 
 /** Tiny static site used as the navigation target. */
@@ -106,6 +115,17 @@ export async function startSite() {
       res.setHeader('content-disposition', `attachment; filename="${url.pathname.slice('/download/'.length).replace(/[^\w.-]/g, '_')}"`);
       res.end(Buffer.alloc(4096, 65));
       return;
+    }
+    if (url.pathname === '/echo-cookie') {
+      // What the browser sent as cookies, for tests that tell sessions apart.
+      res.setHeader('content-type', 'text/plain; charset=utf-8');
+      res.setHeader('cache-control', 'no-store');
+      res.end(req.headers.cookie ?? '');
+      return;
+    }
+    if (url.pathname === '/set-cookie') {
+      // A cookie set by the server that scripts of the page cannot read.
+      res.setHeader('set-cookie', `${url.searchParams.get('name') ?? 'server'}=${url.searchParams.get('value') ?? '1'}; Max-Age=86400; Path=/; HttpOnly`);
     }
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (url.pathname === '/login') {

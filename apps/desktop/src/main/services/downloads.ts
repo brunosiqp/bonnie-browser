@@ -52,25 +52,32 @@ export interface DownloadPolicy {
   observe?: (progress: DownloadProgress) => void;
 }
 
+/**
+ * The downloads of one owner: a user profile, with its list kept in the store of that user
+ * profile, or an agent session, which has no store and never lists anything.
+ */
 export class DownloadManager {
   private readonly active = new Map<string, DownloadItem>();
   /** Downloads of this run whose origin mark could not be written, by id. */
   private readonly warnings = new Map<string, string>();
 
   constructor(
-    private readonly store: BrowserStore,
+    private readonly store: BrowserStore | null,
     private readonly notify: (filename: string, done: boolean, recorded: boolean, warning: string | null) => void,
     private readonly log: (message: string) => void = () => {},
     /** Writes the origin mark of a file; does nothing on systems without one. Replaced in tests. */
     private readonly markFile: (path: string, mark: OriginMark) => unknown = (path, mark) => writeOriginMark(path, mark),
   ) {
     // Anything still marked as running belongs to a previous process.
-    for (const record of this.store.downloads.list({ state: 'in-progress' })) {
-      this.store.downloads.upsert({ id: record.id, state: 'interrupted' });
+    for (const record of this.store?.downloads.list({ state: 'in-progress' }) ?? []) {
+      this.store?.downloads.upsert({ id: record.id, state: 'interrupted' });
     }
   }
 
-  attach(session: Session, policy: DownloadPolicy = { record: true }): void {
+  attach(session: Session, wanted: DownloadPolicy = { record: true }): void {
+    const store = this.store;
+    // Without a store there is no list to record in, whatever the policy asks for.
+    const policy: DownloadPolicy = { ...wanted, record: wanted.record && store !== null };
     session.on('will-download', (_event, item, contents) => {
       const id = randomUUID();
       let pageUrl: string | null = null;
@@ -86,8 +93,8 @@ export class DownloadManager {
       item.setSavePath(path);
       if (policy.record) this.active.set(id, item);
       const write = (state: 'in-progress' | 'paused' | 'completed' | 'cancelled' | 'interrupted'): void => {
-        if (!policy.record) return;
-        this.store.downloads.upsert({
+        if (!policy.record || !store) return;
+        store.downloads.upsert({
           id,
           url: item.getURL(),
           filename,
@@ -154,7 +161,7 @@ export class DownloadManager {
   }
 
   list(): DownloadEntry[] {
-    return this.store.downloads.list({ limit: 200 }).map((record) => ({
+    return (this.store?.downloads.list({ limit: 200 }) ?? []).map((record) => ({
       ...(this.warnings.has(record.id) ? { warning: this.warnings.get(record.id)! } : {}),
       id: record.id,
       url: record.url,
@@ -176,7 +183,7 @@ export class DownloadManager {
    * is not started from here: its folder is shown and the person decides. Returns what was done.
    */
   async open(id: string): Promise<'opened' | 'shown' | 'missing'> {
-    const record = this.store.downloads.get(id);
+    const record = this.store?.downloads.get(id);
     if (!record || !existsSync(record.path)) return 'missing';
     if (isExecutableFileName(record.path)) {
       hostOs.downloads.showInFolder(record.path, shell);
@@ -187,17 +194,17 @@ export class DownloadManager {
   }
 
   show(id: string): void {
-    const record = this.store.downloads.get(id);
+    const record = this.store?.downloads.get(id);
     if (record) hostOs.downloads.showInFolder(record.path, shell);
   }
 
   remove(id: string): void {
     this.warnings.delete(id);
     this.active.get(id)?.cancel();
-    this.store.downloads.remove(id);
+    this.store?.downloads.remove(id);
   }
 
   clear(): void {
-    this.store.downloads.clear({ onlyFinished: true });
+    this.store?.downloads.clear({ onlyFinished: true });
   }
 }

@@ -15,7 +15,7 @@ export const dashboard = {
   'dashboard.section.tasks': 'Tarefas',
   'dashboard.section.identities': 'Identidades',
   'dashboard.section.webhooks': 'Webhooks',
-  'dashboard.section.profiles': 'Perfis',
+  'dashboard.section.profiles': 'Perfis de agente',
 
   'dashboard.copy': 'Copiar',
   'dashboard.copied': 'Copiado',

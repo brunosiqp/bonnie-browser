@@ -1,8 +1,9 @@
 import type { CdpTransport, DriverExit, DriverLaunchOptions, DriverSession, SessionDriver } from '@bonnie/platform';
-import { session as electronSession, type Session, type WebContents } from 'electron';
+import type { Session, WebContents } from 'electron';
 import { join } from 'node:path';
 import { agentUrlAllowed } from '../../shared/urls';
 import type { AppContext } from '../context';
+import { agentSession } from '../user-profiles/sessions';
 import type { BrowserWindowController } from '../window';
 import { NOT_AVAILABLE, forwardedTabParams, sessionDownloadDirAllowed, streamHandleOf, tabCommandRefusal, type TabCommandContext } from './agent-cdp-policy';
 import type { DownloadProgress } from './downloads';
@@ -11,7 +12,7 @@ import { canonicalPath } from './paths';
 /**
  * Session driver backed by a visible Bonnie window. Every agent session gets a window of its
  * own with separate, in-memory storage, so the person at the keyboard can watch and take over
- * while nothing from the personal profile is reachable.
+ * while nothing of any user profile is reachable.
  *
  * Electron only exposes a protocol connection per page, so this driver presents the tabs of
  * the window as page targets of a small virtual browser endpoint: the `Target` domain is
@@ -26,7 +27,7 @@ export class ElectronTabDriver implements SessionDriver {
   constructor(private readonly ctx: AppContext) {}
 
   async launch(options: DriverLaunchOptions): Promise<DriverSession> {
-    const ses = electronSession.fromPartition(`agent-${options.sessionId}`);
+    const ses = agentSession(options.sessionId);
     if (options.proxy) await ses.setProxy({ proxyRules: options.proxy.server });
     const tabSession = new TabSession(this.ctx, ses, options);
     await tabSession.ready();
@@ -71,7 +72,8 @@ class TabSession implements DriverSession {
     this.uploadDirs = [join(options.workDir, 'uploads'), join(options.workDir, 'agent-files')];
     this.downloadDir = join(options.workDir, 'downloads');
     this.window = ctx.openWindow({
-      agent: {
+      owner: {
+        kind: 'agent',
         id: options.sessionId,
         session: ses,
         downloads: {

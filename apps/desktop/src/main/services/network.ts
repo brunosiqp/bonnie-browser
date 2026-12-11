@@ -12,26 +12,69 @@ const WEB_URLS = ['http://*/*', 'https://*/*'];
 const HTTPS_FIRST_PRIORITY = 200;
 const BLOCKING_PRIORITY = 100;
 
-export interface NetworkGuardOptions {
-  cacheDir: string;
+/** The preferences and the counter the guard works with in one group of sessions. */
+export interface NetworkScopeOptions {
   blockingEnabled: () => boolean;
   httpsFirstEnabled: () => boolean;
   onBlocked: (requestHost: string, pageHost: string) => void;
+}
+
+export interface NetworkGuardOptions extends NetworkScopeOptions {
+  cacheDir: string;
   log: (message: string) => void;
+}
+
+/**
+ * What the guard remembers for the sessions of one owner (a user profile and its private
+ * windows, or an agent session): its preferences, the hosts it upgraded to HTTPS and the
+ * hosts the person allowed over plain HTTP. Nothing of it is seen by another owner.
+ */
+export class NetworkScope {
+  readonly upgraded = new Set<string>();
+  readonly insecureAllowed = new Set<string>();
+
+  constructor(readonly options: NetworkScopeOptions) {}
+
+  wasUpgraded(url: string): string | null {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:' || !this.upgraded.has(parsed.host)) return null;
+      parsed.protocol = 'http:';
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  allowInsecure(url: string): void {
+    try {
+      this.insecureAllowed.add(new URL(url).host);
+    } catch {
+      /* ignore malformed input */
+    }
+  }
 }
 
 /**
  * Request pipeline shared by every browsing session: HTTPS-first upgrades for top-level
  * navigations and network-level blocking of ads and trackers. Filter lists are fetched at
- * run time and cached on disk; none are shipped with the application.
+ * run time and cached on disk; none are shipped with the application. The filter engine is
+ * one for the whole app; preferences and remembered hosts belong to a scope.
  */
 export class NetworkGuard {
   private blocker: ElectronBlocker | null = null;
   private loading: Promise<void> | null = null;
-  private readonly upgraded = new Set<string>();
-  private readonly insecureAllowed = new Set<string>();
+  /** The scope of sessions attached without one of their own. */
+  private readonly shared: NetworkScope;
 
-  constructor(private readonly options: NetworkGuardOptions) {}
+  constructor(private readonly options: NetworkGuardOptions) {
+    this.shared = new NetworkScope(options);
+  }
+
+  /** A scope of its own for the sessions of one owner. */
+  createScope(options: NetworkScopeOptions): NetworkScope {
+    return new NetworkScope(options);
+  }
 
   private get cacheFile(): string {
     return join(this.options.cacheDir, 'filters.bin');
@@ -67,43 +110,32 @@ export class NetworkGuard {
   }
 
   wasUpgraded(url: string): string | null {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:' || !this.upgraded.has(parsed.host)) return null;
-      parsed.protocol = 'http:';
-      return parsed.toString();
-    } catch {
-      return null;
-    }
+    return this.shared.wasUpgraded(url);
   }
 
   allowInsecure(url: string): void {
-    try {
-      this.insecureAllowed.add(new URL(url).host);
-    } catch {
-      /* ignore malformed input */
-    }
+    this.shared.allowInsecure(url);
   }
 
   /** Registers the two handlers of the guard in the request dispatcher of the session. */
-  attach(session: Session): void {
+  attach(session: Session, scope: NetworkScope = this.shared): void {
     const dispatcher = dispatcherFor(session, { log: this.options.log });
     dispatcher.register({
       id: 'network.https-first',
       priority: HTTPS_FIRST_PRIORITY,
       urls: WEB_URLS,
-      onBeforeRequest: (details) => this.upgradeNavigation(details),
+      onBeforeRequest: (details) => this.upgradeNavigation(details, scope),
     });
     dispatcher.register({
       id: 'network.blocking',
       priority: BLOCKING_PRIORITY,
       urls: WEB_URLS,
-      onBeforeRequest: (details) => this.blockRequest(details),
+      onBeforeRequest: (details) => this.blockRequest(details, scope),
     });
   }
 
   /** HTTPS-first: a top-level navigation over plain HTTP is redirected to HTTPS. */
-  private upgradeNavigation(details: OnBeforeRequestListenerDetails): CallbackResponse | undefined {
+  private upgradeNavigation(details: OnBeforeRequestListenerDetails, scope: NetworkScope): CallbackResponse | undefined {
     if (details.resourceType !== 'mainFrame') return undefined;
     let url: URL;
     try {
@@ -113,12 +145,12 @@ export class NetworkGuard {
     }
     if (
       url.protocol === 'http:' &&
-      this.options.httpsFirstEnabled() &&
+      scope.options.httpsFirstEnabled() &&
       // Decided on the parsed host: only real local names and private address literals are exempt.
       !isLocalNetworkHost(url.hostname) &&
-      !this.insecureAllowed.has(url.host)
+      !scope.insecureAllowed.has(url.host)
     ) {
-      this.upgraded.add(url.host);
+      scope.upgraded.add(url.host);
       url.protocol = 'https:';
       return { redirectURL: url.toString() };
     }
@@ -126,9 +158,9 @@ export class NetworkGuard {
   }
 
   /** Blocking of ads and trackers. Top-level navigations are never blocked. */
-  private blockRequest(details: OnBeforeRequestListenerDetails): CallbackResponse | undefined {
+  private blockRequest(details: OnBeforeRequestListenerDetails, scope: NetworkScope): CallbackResponse | undefined {
     if (details.resourceType === 'mainFrame') return undefined;
-    if (!this.blocker || !this.options.blockingEnabled()) return undefined;
+    if (!this.blocker || !scope.options.blockingEnabled()) return undefined;
     let url: URL;
     try {
       url = new URL(details.url);
@@ -145,7 +177,7 @@ export class NetworkGuard {
         } catch {
           /* no page context */
         }
-        this.options.onBlocked(url.hostname, pageHost);
+        scope.options.onBlocked(url.hostname, pageHost);
         return { cancel: true };
       }
     } catch {

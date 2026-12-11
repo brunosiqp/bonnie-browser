@@ -32,6 +32,29 @@ export const defaultUiSettings: UiSettings = {
   language: 'system',
 };
 
+/**
+ * What the interface shows of a user profile: the person's own browsing data, kept apart from
+ * every other user profile. Not to be confused with the "profiles" of the agent platform,
+ * which are saved states of agent sessions.
+ */
+export interface UserProfileSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  color: string;
+  avatar: string | null;
+  /** True while the name was given by the app and not yet confirmed by the person. */
+  needsReview: boolean;
+}
+
+/** A user profile as listed in Settings. */
+export interface UserProfileListEntry extends UserProfileSummary {
+  /** True for the user profile of the window that asked. */
+  current: boolean;
+  /** Number of windows of this user profile that are open. */
+  windows: number;
+}
+
 export interface TabGroup {
   id: string;
   name: string;
@@ -73,7 +96,8 @@ export interface WindowState {
   theme: ThemeMode;
   settings: UiSettings;
   closedTabs: number;
-  profile: { id: string; name: string };
+  /** The user profile the window belongs to; null in the window of an agent session. */
+  userProfile: UserProfileSummary | null;
   /** The interface language in effect. */
   locale: Locale;
 }

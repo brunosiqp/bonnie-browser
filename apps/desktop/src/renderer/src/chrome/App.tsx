@@ -347,7 +347,7 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
           <>
             <div className="side-heading">
               {t('chrome.sidebar.tabCount', {
-                owner: state.agentSession ? t('chrome.toolbar.agentSession') : state.isPrivate ? t('chrome.toolbar.private') : state.profile.name,
+                owner: state.agentSession ? t('chrome.toolbar.agentSession') : state.isPrivate ? t('chrome.toolbar.private') : (state.userProfile?.displayName ?? ''),
                 count: state.tabs.length,
               })}
             </div>

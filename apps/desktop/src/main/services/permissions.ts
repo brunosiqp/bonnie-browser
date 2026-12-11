@@ -52,11 +52,13 @@ function originOf(url: string): string | null {
 
 /**
  * Site permission handling: stored decisions are honoured, unknown ones are asked once
- * through a native prompt. Private sessions never persist a decision.
+ * through a native prompt. Private sessions never persist a decision. `store` holds the
+ * decisions of the user profile the session belongs to; a session that belongs to none (an
+ * agent session) passes null and only ever has the answers given while it runs.
  */
 export function attachPermissions(
   session: Session,
-  store: BrowserStore,
+  store: BrowserStore | null,
   options: {
     persist: boolean;
     /** Called when a permission that is granted without asking is given to a page. */
@@ -66,8 +68,9 @@ export function attachPermissions(
   const temporary = new Map<string, 'allow' | 'block'>();
   const lookup = (origin: string, name: string): 'allow' | 'block' | 'ask' => {
     const key = `${origin} ${name}`;
-    return temporary.get(key) ?? store.siteSettings.getPermission(origin, name);
+    return temporary.get(key) ?? store?.siteSettings.getPermission(origin, name) ?? 'ask';
   };
+  const persist = options.persist && store !== null;
 
   session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
     const fixed = fixedPermission(permission);
@@ -99,13 +102,13 @@ export function attachPermissions(
       defaultId: 1,
       cancelId: 1,
       message: t('permissions.question', { host, what }),
-      checkboxLabel: options.persist ? t('permissions.remember') : undefined,
+      checkboxLabel: persist ? t('permissions.remember') : undefined,
       checkboxChecked: false,
     };
     void (parent ? dialog.showMessageBox(parent, box) : dialog.showMessageBox(box)).then(({ response, checkboxChecked }) => {
       const decision = response === 0 ? 'allow' : 'block';
       for (const name of wanted) {
-        if (checkboxChecked && options.persist) store.siteSettings.setPermission(origin, name, decision);
+        if (checkboxChecked && persist && store) store.siteSettings.setPermission(origin, name, decision);
         else temporary.set(`${origin} ${name}`, decision);
       }
       callback(response === 0);

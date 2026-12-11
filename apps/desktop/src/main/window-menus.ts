@@ -5,7 +5,7 @@ import { newWindowStorage } from '../shared/link-windows';
 import { menuAccelerator } from '../shared/shortcut-table';
 import { NEWTAB_URL, type InternalPage, type TabGroup, type UiCommand, type UiSettings } from '../shared/types';
 import { agentUrlAllowed, isInternalAddress, pageOpenUrlAllowed } from '../shared/urls';
-import type { WindowOptions } from './window';
+import type { SiblingWindowRequest } from './window';
 
 /** Image formats that cannot carry script, the only `data:` addresses opened from a page menu. */
 const PLAIN_IMAGE_DATA = /^data:image\/(png|jpeg|gif|webp|avif|bmp)[;,]/i;
@@ -38,7 +38,8 @@ export interface WindowMenuHost {
   zoom(delta: number | 'reset'): void;
   findInPage(): void;
   openInternal(page: InternalPage): void;
-  openWindow(options: WindowOptions): void;
+  /** Opens another window of what this one belongs to: the same user profile, regular or private. */
+  openWindow(request: SiblingWindowRequest): void;
   updateSettings(patch: Partial<UiSettings>): void;
   command(command: UiCommand): void;
   quit(): void;

@@ -3,7 +3,6 @@ import {
   Menu,
   WebContentsView,
   app,
-  nativeTheme,
   shell,
   type BrowserWindowConstructorOptions,
   type HandlerDetails,
@@ -44,6 +43,7 @@ import { guardInternalNavigation, mainFrameOrigin } from './page-guards';
 import { PopupWindow } from './popup-window';
 import { onTestProfile } from './profile-location';
 import type { DownloadPolicy } from './services/downloads';
+import type { WindowRuntime } from './user-profiles/runtime';
 import { appMenuTemplate, menuModel, pageMenuTemplate, shareMenuTemplate, tabMenuTemplate, type WindowMenuHost } from './window-menus';
 
 interface Tab {
@@ -81,14 +81,34 @@ export interface SavedWindow {
   maximized?: boolean;
 }
 
+/**
+ * What a window belongs to. It decides the storage of its pages and whose data the window may
+ * show; it is set when the window opens and never changes.
+ */
+export type WindowOwner =
+  /** A regular window of a user profile. */
+  | { kind: 'user'; profileId: string }
+  /** A private window opened from a user profile: in-memory storage, nothing recorded. */
+  | { kind: 'private'; profileId: string }
+  /** A guest window: no user profile, nothing kept. */
+  | { kind: 'guest' }
+  /** The window of an agent session; it gets its own storage and never touches personal data. */
+  | { kind: 'agent'; id: string; session: Session; downloads?: DownloadPolicy };
+
 export interface WindowOptions {
-  isPrivate?: boolean;
+  owner: WindowOwner;
   /** For a private window: the private session to stay in, instead of a fresh one. */
   privateSession?: Session;
   urls?: string[];
   restore?: SavedWindow;
-  /** Marks a window driven by an agent session; it gets its own storage and never touches personal data. */
-  agent?: { id: string; session: Session; downloads?: DownloadPolicy };
+}
+
+/** A window asked for from inside another one; it belongs to whatever that one belongs to. */
+export interface SiblingWindowRequest {
+  isPrivate?: boolean;
+  /** For a private window: the private session to stay in, instead of a fresh one. */
+  privateSession?: Session;
+  urls?: string[];
 }
 
 export type TabEvent = { type: 'added' | 'removed' | 'changed'; tabId: string } | { type: 'window-closed' };
@@ -136,6 +156,7 @@ const MAX_CLOSED = 25;
 export class BrowserWindowController {
   readonly win: BaseWindow;
   readonly ui: WebContentsView;
+  readonly owner: WindowOwner;
   readonly isPrivate: boolean;
   readonly agentId: string | null;
   private readonly tabListeners = new Set<(event: TabEvent) => void>();
@@ -156,17 +177,21 @@ export class BrowserWindowController {
   private readonly openLimiter = new OpenLimiter();
   private readonly fullscreenHint: FullscreenHint;
 
+  /**
+   * `runtime` is what the window belongs to, already open, and `session` the storage of its
+   * pages; both are chosen by the app context from `options.owner`.
+   */
   constructor(
     private readonly ctx: AppContext,
-    options: WindowOptions = {},
+    readonly runtime: WindowRuntime,
+    session: Session,
+    options: WindowOptions,
   ) {
-    this.agentId = options.agent?.id ?? null;
-    this.isPrivate = (options.isPrivate ?? false) || this.agentId !== null;
-    this.session = options.agent
-      ? ctx.adoptSession(options.agent.session, options.agent.downloads)
-      : this.isPrivate
-        ? (options.privateSession ?? ctx.createPrivateSession())
-        : ctx.profileSession();
+    this.owner = options.owner;
+    this.agentId = options.owner.kind === 'agent' ? options.owner.id : null;
+    // Only a regular window of a user profile records anything.
+    this.isPrivate = options.owner.kind !== 'user';
+    this.session = session;
     const bounds = options.restore?.bounds;
     this.win = new BaseWindow({
       width: bounds?.width ?? 1320,
@@ -178,7 +203,7 @@ export class BrowserWindowController {
       show: false,
       titleBarStyle: 'hidden',
       backgroundMaterial: ctx.translucent ? 'mica' : 'none',
-      backgroundColor: ctx.translucent ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f2f2f4',
+      backgroundColor: ctx.translucent ? '#00000000' : runtime.theme() === 'dark' ? '#1c1c1e' : '#f2f2f4',
       icon: ctx.iconPath,
     });
     this.ui = new WebContentsView({
@@ -226,6 +251,7 @@ export class BrowserWindowController {
         this.pushState();
       });
     }
+    this.win.on('focus', () => ctx.windowFocused(this));
     this.win.on('closed', () => {
       clearInterval(this.suspendTimer);
       this.fullscreenHint.hide();
@@ -284,7 +310,7 @@ export class BrowserWindowController {
       groupId: tab.groupId,
       security,
       zoom: tab.zoom,
-      bookmarked: this.ctx.data.isBookmarked(url),
+      bookmarked: this.runtime.data.isBookmarked(url),
     };
   }
 
@@ -299,10 +325,10 @@ export class BrowserWindowController {
       maximized: this.win.isMaximized(),
       fullscreen: this.win.isFullScreen(),
       focused: this.win.isFocused(),
-      theme: this.ctx.theme(),
-      settings: this.ctx.settings(),
+      theme: this.runtime.theme(),
+      settings: this.runtime.settings(),
       closedTabs: this.closed.length,
-      profile: this.ctx.profile(),
+      userProfile: this.runtime.summary(),
       locale: getLocale(),
     };
   }
@@ -317,7 +343,7 @@ export class BrowserWindowController {
       this.stateTimer = null;
       if (this.win.isDestroyed()) return;
       this.send({ type: 'state', state: this.state() });
-      this.ctx.scheduleSessionSave();
+      if (this.owner.kind === 'user') this.runtime.scheduleSessionSave();
     }, 16);
   }
 
@@ -501,7 +527,7 @@ export class BrowserWindowController {
     const popup = new PopupWindow(
       {
         iconPath: this.ctx.iconPath,
-        theme: () => this.ctx.theme(),
+        theme: () => this.runtime.theme(),
         anchor: () => (this.win.isDestroyed() ? null : this.win.getBounds()),
         contextMenu: (wc, params, win) => this.pageContextMenu(wc, params, win),
         windowOpen: (next) => this.handleWindowOpen(next, null, contents),
@@ -527,7 +553,7 @@ export class BrowserWindowController {
 
   private createView(tab: Tab): WebContentsView {
     const view = new WebContentsView({ webPreferences: this.pagePreferences() });
-    view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff');
+    view.setBackgroundColor(this.runtime.theme() === 'dark' ? '#1c1c1e' : '#ffffff');
     const wc = view.webContents;
     const contentsId = wc.id;
     wc.setAudioMuted(tab.muted);
@@ -557,17 +583,17 @@ export class BrowserWindowController {
     });
     wc.on('did-navigate', (_e, url) => {
       refresh();
-      if (!this.isPrivate) this.ctx.data.recordVisit(url, wc.getTitle());
+      if (!this.isPrivate) this.runtime.data.recordVisit(url, wc.getTitle());
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (isMainFrame) {
         refresh();
-        if (!this.isPrivate) this.ctx.data.recordVisit(url, wc.getTitle());
+        if (!this.isPrivate) this.runtime.data.recordVisit(url, wc.getTitle());
       }
     });
     wc.on('page-title-updated', (_e, title) => {
       tab.title = title;
-      if (!this.isPrivate) this.ctx.data.updateTitle(tab.url, title);
+      if (!this.isPrivate) this.runtime.data.updateTitle(tab.url, title);
       this.pushState();
     });
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -588,7 +614,7 @@ export class BrowserWindowController {
           this.pushState();
           return;
         }
-        const insecure = this.ctx.network.wasUpgraded(url);
+        const insecure = this.runtime.network.wasUpgraded(url);
         if (insecure) {
           void wc.loadURL(internalUrl('about', `?insecure=${encodeURIComponent(insecure)}`));
           return;
@@ -657,7 +683,7 @@ export class BrowserWindowController {
     input: string,
     opts: { background?: boolean; pinned?: boolean; groupId?: string | null; after?: string; title?: string; lazy?: boolean } = {},
   ): string {
-    let url = input === NEWTAB_URL ? input : resolveInput(input, this.ctx.settings().searchEngine);
+    let url = input === NEWTAB_URL ? input : resolveInput(input, this.runtime.settings().searchEngine);
     // Agent sessions stay on the web: no browser pages, no local files, nothing but the allowed schemes.
     if (this.agentId && !agentUrlAllowed(url)) url = 'about:blank';
     const tab: Tab = {
@@ -750,7 +776,7 @@ export class BrowserWindowController {
   }
 
   private suspendIdleTabs(): void {
-    if (this.agentId || !this.ctx.pref('suspendTabs', true)) return;
+    if (this.agentId || !this.runtime.pref('suspendTabs', true)) return;
     const now = Date.now();
     let changed = false;
     for (const tab of this.tabs) {
@@ -780,7 +806,7 @@ export class BrowserWindowController {
   navigate(input: string, id?: string): void {
     const tab = id ? this.find(id) : this.active();
     if (!tab) return;
-    const url = resolveInput(input, this.ctx.settings().searchEngine);
+    const url = resolveInput(input, this.runtime.settings().searchEngine);
     tab.url = url;
     this.wake(tab);
     void tab.view!.webContents.loadURL(url).catch(() => undefined);
@@ -818,8 +844,8 @@ export class BrowserWindowController {
       case 'ready': {
         this.uiReady = true;
         this.send({ type: 'state', state: this.state() });
-        // A vault that was reset or is not protected is said once, in a window of the profile.
-        const notice = this.isPrivate ? null : this.ctx.takeVaultNotice();
+        // A vault that was reset or is not protected is said once, in a regular window of its user profile.
+        const notice = this.isPrivate ? null : this.runtime.takeVaultNotice();
         if (notice) this.send({ type: 'toast', message: notice });
         return this.state();
       }
@@ -917,15 +943,15 @@ export class BrowserWindowController {
         else this.win.close();
         return;
       case 'window-new':
-        this.ctx.openWindow({ isPrivate: command.private ?? false });
+        this.openSibling({ isPrivate: command.private ?? false });
         return undefined;
       case 'settings-set':
-        return this.ctx.updateSettings(withValidLanguage(command.patch));
+        return this.runtime.updateSettings(withValidLanguage(command.patch));
       case 'suggest':
-        return this.ctx.data.suggest(command.text, this.tabs.map((t) => ({ id: t.id, title: t.title, url: t.url })));
+        return this.runtime.data.suggest(command.text, this.tabs.map((t) => ({ id: t.id, title: t.title, url: t.url })));
       case 'bookmark-toggle': {
         const tab = this.active();
-        if (tab && !isInternalUrl(tab.url)) this.ctx.data.toggleBookmark(tab.url, tab.title);
+        if (tab && !isInternalUrl(tab.url)) this.runtime.data.toggleBookmark(tab.url, tab.title);
         return this.pushState();
       }
       case 'devtools':
@@ -951,13 +977,16 @@ export class BrowserWindowController {
         return this.sidebarData('bookmarks')[0]?.children?.filter((item) => item.url) ?? [];
       case 'reading-add': {
         const tab = this.active();
-        if (tab && /^https?:/.test(tab.url)) this.ctx.profileData.store.bookmarks.addToReadingList({ url: tab.url, title: tab.title });
-        this.ctx.broadcastPages({ type: 'data-changed' });
+        const store = this.runtime.store;
+        // A window that belongs to no user profile has no reading list.
+        if (!store) return undefined;
+        if (tab && /^https?:/.test(tab.url)) store.bookmarks.addToReadingList({ url: tab.url, title: tab.title });
+        this.ctx.dataChanged(this.runtime);
         return this.send({ type: 'toast', message: t('chrome.toast.readingAdded') });
       }
       case 'reading-toggle':
-        this.ctx.profileData.store.bookmarks.setRead(command.id, command.read);
-        return this.ctx.broadcastPages({ type: 'data-changed' });
+        this.runtime.store?.bookmarks.setRead(command.id, command.read);
+        return this.ctx.dataChanged(this.runtime);
       case 'reader':
         return wc?.executeJavaScript(READER_SCRIPT, true).catch(() => undefined);
       case 'pip':
@@ -978,7 +1007,8 @@ export class BrowserWindowController {
         detail: s.phase === 'ready' ? t(s.driver === 'electron-tab' ? 'chrome.agent.visibleWindow' : 'chrome.agent.isolatedBrowser') : t('chrome.agent.starting'),
       }));
     }
-    const { store } = this.ctx.profileData;
+    const store = this.runtime.store;
+    if (!store) return [];
     const tree = (parentId: string): SidebarItem[] =>
       store.bookmarks.children(parentId).map((node) => ({
         id: node.id,
@@ -1074,10 +1104,10 @@ export class BrowserWindowController {
         this.addTab(NEWTAB_URL);
         return true;
       case 'new-window':
-        this.ctx.openWindow({});
+        this.openSibling({});
         return true;
       case 'new-private-window':
-        this.ctx.openWindow({ isPrivate: true });
+        this.openSibling({ isPrivate: true });
         return true;
       case 'reopen-tab':
         this.reopenClosed();
@@ -1092,7 +1122,7 @@ export class BrowserWindowController {
         this.send({ type: 'toggle-sidebar' });
         return true;
       case 'toggle-bookmarks-bar':
-        this.ctx.updateSettings({ showBookmarksBar: !this.ctx.settings().showBookmarksBar });
+        this.runtime.updateSettings({ showBookmarksBar: !this.runtime.settings().showBookmarksBar });
         return true;
       case 'bookmark':
         void this.handle({ type: 'bookmark-toggle' });
@@ -1138,6 +1168,22 @@ export class BrowserWindowController {
     if (next) this.activate(next.id);
   }
 
+  /**
+   * Opens another window that belongs to what this one belongs to: a regular or a private
+   * window of the same user profile. Asked from the window of an agent session, which has no
+   * user profile, the window opens in the user profile the person used last.
+   */
+  private openSibling(request: SiblingWindowRequest): void {
+    const urls = request.urls ? { urls: request.urls } : {};
+    if (this.owner.kind !== 'user' && this.owner.kind !== 'private') {
+      this.ctx.openInLastUsed({ ...urls, isPrivate: request.isPrivate ?? false });
+      return;
+    }
+    const { profileId } = this.owner;
+    if (request.isPrivate) this.ctx.openWindow({ owner: { kind: 'private', profileId }, ...urls, ...(request.privateSession ? { privateSession: request.privateSession } : {}) });
+    else this.ctx.openWindow({ owner: { kind: 'user', profileId }, ...urls });
+  }
+
   // ---------------------------------------------------------------- menus
 
   /** What the menus in `window-menus.ts` may ask of this window. */
@@ -1150,7 +1196,7 @@ export class BrowserWindowController {
       tabCount: () => this.tabs.length,
       closedCount: () => this.closed.length,
       groups: () => this.groups,
-      settings: () => this.ctx.settings(),
+      settings: () => this.runtime.settings(),
       activeWebContents: () => this.activeWebContents(),
       addTab: (input, opts) => void this.addTab(input, opts),
       closeTab: (id) => this.closeTab(id),
@@ -1158,8 +1204,8 @@ export class BrowserWindowController {
       zoom: (delta) => this.zoom(delta),
       findInPage: () => this.findInPage(),
       openInternal: (page) => this.openInternal(page),
-      openWindow: (options) => void this.ctx.openWindow(options),
-      updateSettings: (patch) => this.ctx.updateSettings(patch),
+      openWindow: (request) => this.openSibling(request),
+      updateSettings: (patch) => this.runtime.updateSettings(patch),
       command: (command) => void this.handle(command),
       quit: () => this.ctx.quit(),
     };

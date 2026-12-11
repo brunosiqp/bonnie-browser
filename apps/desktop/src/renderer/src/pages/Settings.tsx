@@ -1,7 +1,7 @@
 import { useState, type JSX, type ReactNode } from 'react';
 import { isLanguageSetting, t, type LanguageSetting, type MessageKey } from '../../../shared/i18n';
 import type { AppInfo } from '../../../shared/page-api';
-import type { UiSettings } from '../../../shared/types';
+import type { UiSettings, UserProfileListEntry, UserProfileSummary } from '../../../shared/types';
 import { call } from './api';
 import { Page, errorText, useData } from './common';
 
@@ -59,60 +59,108 @@ const UPDATE_STATES: Record<string, MessageKey> = {
   unsupported: 'updates.state.unsupported',
 };
 
-interface ProfileEntry {
-  id: string;
-  name: string;
-  current: boolean;
-}
-
-function ProfilesCard(): JSX.Element {
-  const [profiles, reload] = useData<ProfileEntry[]>('profiles.list');
-  const [name, setName] = useState('');
+/**
+ * The user profiles of this computer: a plain list to add one, rename one and open a window
+ * of one. Each row only names a user profile; its data is never shown here.
+ */
+function UserProfilesCard(): JSX.Element {
+  const [entries, reload] = useData<UserProfileListEntry[]>('userProfiles.list');
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [editing, setEditing] = useState<{ id: string; displayName: string; username: string } | null>(null);
   const [status, setStatus] = useState('');
   const fail = (error: Error): void => setStatus(errorText(error));
   const create = (): void => {
-    void call<ProfileEntry>('profiles.create', name)
-      .then((profile) => {
-        setName('');
-        setStatus(t('profiles.created', { name: profile.name }));
+    void call<UserProfileSummary>('userProfiles.create', { displayName, username })
+      .then((created) => {
+        setDisplayName('');
+        setUsername('');
+        setStatus(t('userProfiles.created', { name: created.displayName }));
+        reload();
+      })
+      .catch(fail);
+  };
+  const save = (): void => {
+    if (!editing) return;
+    void call('userProfiles.update', editing.id, { displayName: editing.displayName, username: editing.username })
+      .then(() => {
+        setEditing(null);
+        setStatus('');
         reload();
       })
       .catch(fail);
   };
   return (
-    <section className="card" id="profiles">
-      <h2>{t('profiles.title')}</h2>
-      <p className="note">{t('profiles.note')}</p>
-      {(profiles ?? []).map((profile) => (
-        <Row key={profile.id} label={profile.name} hint={profile.current ? t('profiles.thisWindow') : undefined}>
-          {!profile.current && (
-            <button className="button button-quiet" onClick={() => void call('profiles.open', profile.id).catch(fail)}>
-              {t('profiles.open')}
+    <section className="card" id="user-profiles">
+      <h2>{t('userProfiles.title')}</h2>
+      <p className="note">{t('userProfiles.note')}</p>
+      {(entries ?? []).map((entry) =>
+        editing?.id === entry.id ? (
+          <div className="inline-form" key={entry.id} data-user-profile={entry.id}>
+            <input
+              className="search"
+              aria-label={t('userProfiles.displayName')}
+              placeholder={t('userProfiles.displayName')}
+              value={editing.displayName}
+              maxLength={40}
+              onChange={(e) => setEditing({ ...editing, displayName: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && save()}
+            />
+            <input
+              className="search"
+              aria-label={t('userProfiles.username')}
+              placeholder={t('userProfiles.username')}
+              title={t('userProfiles.usernameHint')}
+              value={editing.username}
+              maxLength={32}
+              onChange={(e) => setEditing({ ...editing, username: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && save()}
+            />
+            <button className="button" onClick={save}>
+              {t('userProfiles.save')}
             </button>
-          )}
-          {!profile.current && profile.id !== 'default' && (
-            <button
-              className="button button-quiet"
-              onClick={() => {
-                if (confirm(t('profiles.remove.confirm', { name: profile.name }))) void call('profiles.remove', profile.id).then(reload).catch(fail);
-              }}
+            <button className="button button-quiet" onClick={() => setEditing(null)}>
+              {t('userProfiles.cancel')}
+            </button>
+          </div>
+        ) : (
+          <div key={entry.id} data-user-profile={entry.id}>
+            <Row
+              label={entry.displayName}
+              hint={[`@${entry.username}`, ...(entry.current ? [t('userProfiles.thisWindow')] : []), ...(entry.needsReview ? [t('userProfiles.needsReview')] : [])].join(' · ')}
             >
-              {t('profiles.remove')}
-            </button>
-          )}
-        </Row>
-      ))}
+              <button className="button button-quiet" onClick={() => setEditing({ id: entry.id, displayName: entry.displayName, username: entry.username })}>
+                {t('userProfiles.rename')}
+              </button>
+              <button className="button button-quiet" onClick={() => void call('userProfiles.openWindow', entry.id).catch(fail)}>
+                {t('userProfiles.openWindow')}
+              </button>
+            </Row>
+          </div>
+        ),
+      )}
       <div className="inline-form">
         <input
           className="search"
-          placeholder={t('profiles.namePlaceholder')}
-          value={name}
+          id="user-profile-name"
+          placeholder={t('userProfiles.displayName')}
+          value={displayName}
           maxLength={40}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && name.trim() && create()}
+          onChange={(e) => setDisplayName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && displayName.trim() && create()}
         />
-        <button className="button" disabled={!name.trim()} onClick={create}>
-          {t('profiles.add')}
+        <input
+          className="search"
+          id="user-profile-username"
+          placeholder={t('userProfiles.usernameOptional')}
+          title={t('userProfiles.usernameHint')}
+          value={username}
+          maxLength={32}
+          onChange={(e) => setUsername(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && displayName.trim() && create()}
+        />
+        <button className="button" id="user-profile-add" disabled={!displayName.trim()} onClick={create}>
+          {t('userProfiles.add')}
         </button>
       </div>
       {status && <p className="note">{status}</p>}
@@ -181,7 +229,7 @@ export function SettingsPage(): JSX.Element | null {
         {(status || data.update.message) && <p className="note">{status || data.update.message}</p>}
       </section>
 
-      <ProfilesCard />
+      <UserProfilesCard />
 
       <section className="card">
         <h2>{t('settings.appearance')}</h2>

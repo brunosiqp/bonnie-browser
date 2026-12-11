@@ -1,16 +1,11 @@
 import { app, ipcMain } from 'electron';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { getLocale, isLanguageSetting, isLocale, languageOverride, resolveLocale, setLocaleSource, type Locale } from '../shared/i18n';
+import { readAppSettings } from './app-settings';
 import { onTestProfile } from './profile-location';
 
 /** The `language` setting as stored in the data directory, read without the rest of the app. */
 export function storedLanguage(userData: string): unknown {
-  try {
-    return (JSON.parse(readFileSync(join(userData, 'ui-settings.json'), 'utf8')) as { language?: unknown }).language;
-  } catch {
-    return undefined;
-  }
+  return readAppSettings(userData)['language'];
 }
 
 function environmentLanguage(): ReturnType<typeof languageOverride> {

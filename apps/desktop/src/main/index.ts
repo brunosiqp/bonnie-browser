@@ -4,7 +4,6 @@ import { DEBUGGING_SWITCHES, debuggingSwitchesRefused } from '../shared/debuggin
 import { INTERNAL_SCHEME } from '../shared/types';
 import { startAgentPlatform } from './services/agent-platform';
 import { canonicalPath, isPathInside } from './services/paths';
-import { selectProfileFromArgv } from './services/profiles';
 import { AppContext } from './context';
 import { applyChromiumLanguage, followLanguageSetting, storedLanguage } from './locale';
 import { profileLocation } from './profile-location';
@@ -17,8 +16,8 @@ else if (!app.isPackaged) app.setPath('userData', join(app.getPath('appData'), '
 
 // An installed build on the profile of the user never opens a debugging endpoint: any
 // local program could connect to it and read every page and cookie. The switches are
-// honoured only on a profile directory given explicitly that lies outside the data directory
-// of the user (secondary profiles live inside it), which is how tests drive the app.
+// honoured only on a data directory given explicitly that lies outside the data directory
+// of the user, which is how tests drive the app.
 profileLocation.explicit = Boolean(customUserData);
 profileLocation.insideDefault = Boolean(
   customUserData &&
@@ -32,8 +31,6 @@ if (debuggingSwitchesRefused(app.isPackaged, profileLocation)) {
 // Tests that run on a throwaway profile also keep their downloads out of the folder of the person.
 const customDownloads = process.env['BONNIE_DOWNLOADS_DIR'];
 if (customDownloads && customUserData && !profileLocation.insideDefault && isAbsolute(customDownloads)) app.setPath('downloads', customDownloads);
-
-selectProfileFromArgv(process.argv);
 
 // Chromium takes its own language at start; the interface follows the setting at any time.
 applyChromiumLanguage();
@@ -57,15 +54,24 @@ function urlsFromArgv(argv: string[]): string[] {
     .map((arg) => (/^[a-z]+:/i.test(arg) && !/^[a-z]:[\\/]/i.test(arg) ? arg : `file:///${arg.replace(/\\/g, '/')}`));
 }
 
+/**
+ * The username given with `--profile=<username>`: the user profile whose window is to open.
+ * Switches end at a bare double dash; what follows are addresses.
+ */
+function usernameFromArgv(argv: string[]): string | undefined {
+  const end = argv.indexOf('--');
+  const switches = end === -1 ? argv : argv.slice(0, end);
+  const value = switches.find((arg) => arg.startsWith('--profile='))?.slice('--profile='.length).trim();
+  return value ? value : undefined;
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let context: AppContext | null = null;
   app.on('second-instance', (_event, argv) => {
-    const urls = urlsFromArgv(argv);
-    if (!context) return;
-    if (urls.length > 0) context.openUrls(urls);
-    else context.openWindow({});
+    // Every user profile lives in this one instance: a second start only says what to open.
+    context?.openUrls(urlsFromArgv(argv), usernameFromArgv(argv));
   });
   app.on('web-contents-created', (_event, contents) => {
     // Defence in depth: no page may attach a <webview> or open arbitrary native windows.
@@ -78,9 +84,16 @@ if (!app.requestSingleInstanceLock()) {
     const languageNote = followLanguageSetting(() => stored);
     context = await AppContext.create();
     const started = context;
-    followLanguageSetting(() => started.settings().language);
+    followLanguageSetting(() => started.language());
     if (languageNote) started.log(languageNote);
-    context.restoreOrOpen(urlsFromArgv(process.argv));
+    try {
+      await started.start(urlsFromArgv(process.argv), usernameFromArgv(process.argv));
+    } catch (error) {
+      // Without a window there is nothing to show the failure in; the log keeps it.
+      started.log(`no window could be opened: ${String(error)}`);
+      app.quit();
+      return;
+    }
     startAgentPlatform(started).catch((error: unknown) => started.log(`agent platform failed to start: ${String(error)}`));
   });
   app.on('window-all-closed', () => app.quit());

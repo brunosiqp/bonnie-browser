@@ -93,6 +93,39 @@ describe('network guard on the request dispatcher', () => {
     expect(off.request({ url: 'http://example.com/', resourceType: 'mainFrame' })).toEqual({});
   });
 
+  test('sessions attached with a scope of their own share nothing but the filter engine', () => {
+    const { instance, blocked } = guard();
+    withEngine(instance, (details) => ({ match: details.url.includes('tracker') }));
+    const counted: Record<string, string[]> = { a: [], b: [] };
+    const scopeA = instance.createScope({ blockingEnabled: () => true, httpsFirstEnabled: () => true, onBlocked: (host) => counted['a']!.push(host) });
+    const scopeB = instance.createScope({ blockingEnabled: () => false, httpsFirstEnabled: () => false, onBlocked: (host) => counted['b']!.push(host) });
+    const a = fakeSession();
+    const b = fakeSession();
+    instance.attach(a.session, scopeA);
+    instance.attach(b.session, scopeB);
+
+    // Each scope follows its own preferences and counts for itself.
+    expect(a.request({ url: 'https://tracker.test/p.gif', resourceType: 'image' })).toEqual({ cancel: true });
+    expect(b.request({ url: 'https://tracker.test/p.gif', resourceType: 'image' })).toEqual({});
+    expect(counted).toEqual({ a: ['tracker.test'], b: [] });
+    expect(blocked).toEqual([]);
+
+    // A host upgraded in one scope is not remembered in another, nor by the guard itself.
+    expect(a.request({ url: 'http://example.com/', resourceType: 'mainFrame' })).toEqual({ redirectURL: 'https://example.com/' });
+    expect(b.request({ url: 'http://example.com/', resourceType: 'mainFrame' })).toEqual({});
+    expect(scopeA.wasUpgraded('https://example.com/')).toBe('http://example.com/');
+    expect(scopeB.wasUpgraded('https://example.com/')).toBeNull();
+    expect(instance.wasUpgraded('https://example.com/')).toBeNull();
+
+    // Plain HTTP allowed by the person in one scope stays refused in another.
+    const c = fakeSession();
+    const scopeC = instance.createScope({ blockingEnabled: () => true, httpsFirstEnabled: () => true, onBlocked: () => undefined });
+    instance.attach(c.session, scopeC);
+    scopeA.allowInsecure('http://plain.example.org/');
+    expect(a.request({ url: 'http://plain.example.org/', resourceType: 'mainFrame' })).toEqual({});
+    expect(c.request({ url: 'http://plain.example.org/', resourceType: 'mainFrame' })).toEqual({ redirectURL: 'https://plain.example.org/' });
+  });
+
   test('a subresource over HTTP is not upgraded', () => {
     const fake = fakeSession();
     guard().instance.attach(fake.session);

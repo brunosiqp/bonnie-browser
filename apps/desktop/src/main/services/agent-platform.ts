@@ -17,14 +17,15 @@ function portIsFree(port: number): Promise<boolean> {
 
 /**
  * Runs the agent platform inside the browser. It listens on the loopback interface only and
- * keeps its data apart from the personal profile, under `<userData>/platform`.
+ * keeps its data apart from every user profile, under `<userData>/platform`. There is one
+ * platform for the app, whichever user profiles are open.
  */
 export async function startAgentPlatform(ctx: AppContext): Promise<Platform | null> {
-  if (process.env['BONNIE_PLATFORM'] === '0' || !ctx.pref('platformEnabled', true)) {
+  if (process.env['BONNIE_PLATFORM'] === '0' || !ctx.appSettings.get('platformEnabled', true)) {
     ctx.log('agent platform disabled');
     return null;
   }
-  const wanted = Number(process.env['BONNIE_PLATFORM_PORT'] ?? ctx.pref('platformPort', DEFAULT_PORT));
+  const wanted = Number(process.env['BONNIE_PLATFORM_PORT'] ?? ctx.appSettings.get('platformPort', DEFAULT_PORT));
   const port = Number.isInteger(wanted) && wanted > 0 && wanted < 65536 && (await portIsFree(wanted)) ? wanted : 0;
   const dataDir = join(ctx.userData, 'platform');
   // Credentials of identities and provider keys are wrapped by the operating system, like the personal vault.

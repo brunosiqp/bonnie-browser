@@ -66,7 +66,7 @@ describe('texts', () => {
     expect(translate('pt-BR', 'menus.page.searchFor', { text: 'bonnie' })).toBe('Pesquisar “bonnie”');
     expect(translate('en-US', 'menus.page.searchFor')).toBe('Search for “{text}”');
     // A value is put in as it is, also when it looks like a placeholder.
-    expect(translate('en-US', 'profiles.created', { name: '{name}' })).toBe('Created {name}.');
+    expect(translate('en-US', 'userProfiles.created', { name: '{name}' })).toBe('Created {name}.');
   });
 
   test('plural forms follow the rules of the locale', () => {

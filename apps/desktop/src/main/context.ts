@@ -1,34 +1,22 @@
-import { app, ipcMain, nativeTheme, session, type Session, type WebContents } from 'electron';
-import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { app, ipcMain, nativeTheme, type WebContents } from 'electron';
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { currentProfile } from './services/profiles';
-import { t } from '../shared/i18n';
+import { t, type LanguageSetting } from '../shared/i18n';
 import type { PlatformInfo } from '../shared/page-api';
-import { defaultUiSettings, type Suggestion, type ThemeMode, type UiCommand, type UiSettings } from '../shared/types';
-import { ProfileData } from './data';
-import { registerInternalProtocol } from './internal';
+import type { ThemeMode, UiCommand, UiSettings } from '../shared/types';
+import { AppSettings } from './app-settings';
+import { hasLegacyData, migrateLegacyData } from './migration';
 import { hostOs } from './os';
 import { registerPageBridge } from './pages';
 import { registerAutofill } from './services/autofill';
 import { registerAsBrowser } from './services/default-browser';
-import { vaultNotice, vaultStatusMessage, type VaultStatus } from '../shared/vault-notice';
-import { DownloadManager, type DownloadPolicy } from './services/downloads';
-import { ExtensionManager } from './services/extensions';
 import { NetworkGuard } from './services/network';
-import { attachPermissions } from './services/permissions';
 import { onTestProfile } from './profile-location';
 import { Updater } from './services/updater';
+import { userProfileDir } from './user-profiles/layout';
+import { UserProfileRegistry } from './user-profiles/registry';
+import { AgentRuntime, UserProfileRuntime, readSavedWindows, type RuntimeHost, type WindowRuntime } from './user-profiles/runtime';
 import { BrowserWindowController, type SavedWindow, type WindowOptions } from './window';
-
-/** Data operations the window controller needs. Backed by the profile database. */
-export interface DataLayer {
-  isBookmarked(url: string): boolean;
-  toggleBookmark(url: string, title: string): void;
-  recordVisit(url: string, title: string): void;
-  updateTitle(url: string, title: string): void;
-  suggest(text: string, tabs: { id: string; title: string; url: string }[]): Suggestion[];
-}
 
 /** Hooks the agent platform registers once it has started. */
 export interface PlatformHooks {
@@ -39,102 +27,71 @@ export interface PlatformHooks {
   request(method: string, path: string, body: unknown): Promise<unknown>;
 }
 
-export function readJson<T>(file: string, fallback: T): T {
-  try {
-    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-export function writeJsonAtomic(file: string, value: unknown): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value));
-  renameSync(tmp, file);
-}
-
 const LOG_ROTATE_BYTES = 2 * 1024 * 1024;
 
-export class AppContext {
+/**
+ * The app as a whole: what is the same for every window (log, language, updater, request
+ * guard, agent platform) and the list of open windows. Personal data is not here: it belongs
+ * to a user profile and is reached through the runtime a window is bound to.
+ */
+export class AppContext implements RuntimeHost {
   readonly windows = new Set<BrowserWindowController>();
   readonly translucent: boolean;
   readonly iconPath: string;
-  readonly userData: string;
   readonly logDir: string;
   readonly network: NetworkGuard;
-  readonly downloads: DownloadManager;
   readonly updater: Updater;
-  readonly extensions: ExtensionManager;
+  readonly forcedTheme: ThemeMode | null;
+  readonly offline = process.env['BONNIE_OFFLINE'] === '1';
   platform: PlatformHooks | null = null;
-  private uiSettings: UiSettings;
-  private prefs: Record<string, unknown>;
-  private readonly prepared = new WeakSet<Session>();
+  /** The user profiles that are open, by id. Opened on first use, kept until the app quits. */
+  private readonly runtimes = new Map<string, UserProfileRuntime>();
+  private readonly opening = new Map<string, Promise<UserProfileRuntime>>();
   private readonly recentLog: string[] = [];
-  private saveTimer: NodeJS.Timeout | null = null;
   private quitting = false;
-  private lastSession: SavedWindow[] = [];
-  private vaultNoticeTaken = false;
+  /** The theme of the system, as last seen while no user profile imposed its own. */
+  private systemDark: boolean;
+  /** The runtime whose theme the pages currently follow: that of the window used last. */
+  private themeRuntime: WindowRuntime | null = null;
+  private lastFocused: BrowserWindowController | null = null;
 
   static async create(): Promise<AppContext> {
     const userData = app.getPath('userData');
     mkdirSync(userData, { recursive: true });
-    const uiSettings = { ...defaultUiSettings, ...readJson<Partial<UiSettings>>(join(userData, 'ui-settings.json'), {}) };
-    const holder: { ctx?: AppContext } = {};
     const early: string[] = [];
-    const profileData = await ProfileData.open(
-      join(userData, 'profiles', 'default'),
-      () => holder.ctx?.settings().searchEngine ?? uiSettings.searchEngine,
-      (message) => (holder.ctx ? holder.ctx.log(message) : early.push(message)),
-    );
-    holder.ctx = new AppContext(userData, uiSettings, profileData);
-    for (const message of early) holder.ctx.log(message);
-    return holder.ctx;
+    const loaded = UserProfileRegistry.load(userData, (message) => early.push(message));
+    if (!loaded.existed && hasLegacyData(userData)) {
+      // Data of version 1.0.x is never read or moved from here; the migration owns it.
+      const result = await migrateLegacyData(userData);
+      early.push(`legacy data: migration ${result.status}: ${result.detail}`);
+      if (result.status === 'done') loaded.registry = UserProfileRegistry.load(userData, (message) => early.push(message)).registry;
+    }
+    const ctx = new AppContext(userData, AppSettings.load(userData), loaded.registry);
+    for (const message of early) ctx.log(message);
+    return ctx;
   }
 
   private constructor(
-    userData: string,
-    uiSettings: UiSettings,
-    readonly profileData: ProfileData,
+    readonly userData: string,
+    readonly appSettings: AppSettings,
+    readonly registry: UserProfileRegistry,
   ) {
-    this.userData = userData;
-    this.uiSettings = uiSettings;
-    this.prefs = readJson<Record<string, unknown>>(this.prefsFile, {});
     this.logDir = join(userData, 'logs');
     mkdirSync(this.logDir, { recursive: true });
     this.translucent = hostOs.translucentWindows && process.env['BONNIE_OPAQUE'] !== '1';
     this.iconPath = join(__dirname, '../../resources/icon.png');
     const forced = process.env['BONNIE_FORCE_THEME'];
-    if (forced === 'light' || forced === 'dark') this.uiSettings = { ...this.uiSettings, theme: forced };
-    this.applyTheme();
+    this.forcedTheme = forced === 'light' || forced === 'dark' ? forced : null;
+    this.systemDark = nativeTheme.shouldUseDarkColors;
 
     this.network = new NetworkGuard({
       cacheDir: userData,
-      blockingEnabled: () => this.pref('blocking', true),
-      httpsFirstEnabled: () => this.pref('httpsFirst', true),
-      onBlocked: (requestHost) => this.profileData.store.privacyStats.record(requestHost, 'tracker'),
+      // Every session is attached with the scope of its owner; these are never asked.
+      blockingEnabled: () => true,
+      httpsFirstEnabled: () => true,
+      onBlocked: () => undefined,
       log: (message) => this.log(message),
     });
-    this.downloads = new DownloadManager(
-      this.profileData.store,
-      (filename, done, recorded, warning) => {
-        // Downloads of private windows and agent sessions are not part of the history and are
-        // not announced in the windows of the profile.
-        if (!recorded) {
-          // A private download has no entry to carry a warning: it is said in the private windows, without the name.
-          if (done && warning) {
-            for (const controller of this.windows) {
-              if (controller.isPrivate && controller.agentId === null) controller.send({ type: 'toast', message: t('downloads.toast.privateUnmarked') });
-            }
-          }
-          return;
-        }
-        this.broadcastPages({ type: 'downloads-changed' });
-        if (!done) return;
-        const message = t(warning ? 'downloads.toast.doneUnmarked' : 'downloads.toast.done', { filename });
-        for (const controller of this.windows) if (!controller.isPrivate) controller.send({ type: 'toast', message });
-      },
-      (message) => this.log(message),
-    );
     this.updater = new Updater(
       (message) => this.log(message),
       () => this.broadcastPages({ type: 'data-changed' }),
@@ -145,9 +102,11 @@ export class AppContext {
       },
       onTestProfile(),
     );
-    this.extensions = new ExtensionManager(join(userData, 'extensions'), this.profileSession(), (message) => this.log(message));
 
-    nativeTheme.on('updated', () => this.broadcast());
+    nativeTheme.on('updated', () => {
+      if (nativeTheme.themeSource === 'system') this.systemDark = nativeTheme.shouldUseDarkColors;
+      this.broadcast();
+    });
     ipcMain.handle('bonnie:cmd', (event, command: UiCommand) => {
       const controller = [...this.windows].find((w) => w.ui.webContents === event.sender);
       if (!controller || typeof command !== 'object' || command === null || typeof command.type !== 'string') {
@@ -157,43 +116,24 @@ export class AppContext {
     });
     registerPageBridge(this);
     registerAutofill(
-      this.profileData.store,
-      (id) => [...this.windows].some((w) => w.isPrivate && w.ownsWebContentsId(id)),
-      (id) => ![...this.windows].some((w) => w.agentId === null && w.ownsWebContentsId(id)),
+      (id) => {
+        // Only a tab of a window that belongs to a user profile is served, from that user profile alone.
+        const controller = [...this.windows].find((w) => w.ownsWebContentsId(id));
+        if (!controller || (controller.owner.kind !== 'user' && controller.owner.kind !== 'private')) return null;
+        const runtime = this.runtimes.get(controller.owner.profileId);
+        return runtime ? { userProfileId: runtime.userProfileId, store: runtime.store, isPrivate: controller.isPrivate } : null;
+      },
       (message) => this.log(message),
     );
     app.on('before-quit', () => {
       this.quitting = true;
-      this.saveSessionNow();
+      for (const runtime of this.runtimes.values()) runtime.saveSessionNow();
     });
     this.log(`start version=${app.getVersion()} chromium=${process.versions.chrome} packaged=${app.isPackaged}`);
-    // Log lines are in English whatever the language of the interface.
-    const vaultMessage = vaultStatusMessage(this.vaultStatus(), 'en-US');
-    if (vaultMessage) this.log(`vault status: ${vaultMessage}`);
-    if (this.pref('blocking', true) && process.env['BONNIE_OFFLINE'] !== '1') void this.network.ensureEngine();
-    void this.extensions.loadAll(
-      process.env['BONNIE_OFFLINE'] === '1' ? undefined : { chromiumVersion: process.versions.chrome ?? '130.0.0.0' },
-    );
     if (app.isPackaged) {
       if (process.env['BONNIE_NO_REGISTER'] !== '1') void registerAsBrowser();
       setTimeout(() => void this.updater.check('en-US').then((message) => this.log(`update check: ${message}`)), Number(process.env['BONNIE_UPDATE_DELAY_MS']) || 15_000);
     }
-  }
-
-  private get settingsFile(): string {
-    return join(this.userData, 'ui-settings.json');
-  }
-
-  private get prefsFile(): string {
-    return join(this.userData, 'prefs.json');
-  }
-
-  private get sessionFile(): string {
-    return join(this.userData, 'session.json');
-  }
-
-  get data(): DataLayer {
-    return this.profileData;
   }
 
   // ----------------------------------------------------------------- log
@@ -216,102 +156,161 @@ export class AppContext {
     return this.recentLog.slice(-count);
   }
 
-  // --------------------------------------------------------------- prefs
+  // ------------------------------------------------------- user profiles
 
-  pref<T>(key: string, fallback: T): T {
-    const value = this.prefs[key];
-    return value === undefined || typeof value !== typeof fallback ? fallback : (value as T);
+  /**
+   * The user profile to open when nothing says which: the one used last. A data directory
+   * without any gets one here, named in the language of the interface and marked for review,
+   * so the app opens as it always did.
+   */
+  defaultUserProfileId(): string {
+    const known = this.registry.list();
+    const lastUsed = this.registry.lastUsed;
+    if (lastUsed && known.some((entry) => entry.id === lastUsed)) return lastUsed;
+    if (known[0]) return known[0].id;
+    const created = this.registry.create({ displayName: t('userProfiles.defaultName'), needsReview: true });
+    this.log(`user profile ${created.id} created for a data directory without any`);
+    return created.id;
   }
 
-  setPref(key: string, value: unknown): void {
-    this.prefs = { ...this.prefs, [key]: value };
-    writeJsonAtomic(this.prefsFile, this.prefs);
-    this.broadcastPages({ type: 'data-changed' });
-  }
-
-  // ------------------------------------------------------------ sessions
-
-  private prepare(ses: Session, isPrivate: boolean, agent = false, downloads: DownloadPolicy = { record: !isPrivate && !agent }): Session {
-    if (this.prepared.has(ses)) return ses;
-    this.prepared.add(ses);
-    if (agent) {
-      // Agent sessions get neither the browser's own pages nor the local file system.
-      ses.protocol.handle('file', () => new Response('Forbidden', { status: 403 }));
-    } else {
-      registerInternalProtocol(ses, join(__dirname, '../renderer'));
+  /** The runtime of a user profile, opened on first use. */
+  runtime(id: string): Promise<UserProfileRuntime> {
+    const open = this.runtimes.get(id);
+    if (open) return Promise.resolve(open);
+    let pending = this.opening.get(id);
+    if (!pending) {
+      pending = UserProfileRuntime.open(this, id)
+        .then((runtime) => {
+          this.runtimes.set(id, runtime);
+          this.log(`user profile ${id} opened`);
+          return runtime;
+        })
+        .finally(() => this.opening.delete(id));
+      this.opening.set(id, pending);
     }
-    // Present as a regular Chromium browser: embedded-shell tokens break some sign-in flows.
-    ses.setUserAgent(
-      ses
-        .getUserAgent()
-        .replace(/\sElectron\/\S+/i, '')
-        .replace(/\s@?bonnie\S*\/\S+/i, ''),
-    );
-    this.network.attach(ses);
-    // Only downloads of the profile itself enter the downloads history.
-    this.downloads.attach(ses, { ...downloads, record: downloads.record && !isPrivate && !agent });
-    attachPermissions(ses, this.profileData.store, {
-      persist: !isPrivate,
-      granted: (contents, permission) => {
-        if (permission !== 'pointerLock') return;
-        for (const controller of this.windows) controller.pointerLockStarted(contents);
-      },
-    });
-    return ses;
+    return pending;
   }
 
-  profile(): { id: string; name: string } {
-    return currentProfile();
+  /** The runtime of a user profile when it is open already. */
+  openRuntime(id: string): UserProfileRuntime | null {
+    return this.runtimes.get(id) ?? null;
   }
 
-  profileSession(): Session {
-    return this.prepare(session.fromPartition(`persist:profile-${this.profile().id}`), false);
+  // ------------------------------------------------------- runtime host
+
+  language(): LanguageSetting {
+    return this.appSettings.language;
   }
 
-  /** Prepares a session owned by something else (an agent session) with the browser's protocol and guards. */
-  adoptSession(ses: Session, downloads?: DownloadPolicy): Session {
-    return this.prepare(ses, true, true, downloads ?? { record: false });
+  setLanguage(value: LanguageSetting): void {
+    this.appSettings.setLanguage(value);
   }
 
-  // --------------------------------------------------------------- vault
+  systemTheme(): ThemeMode {
+    return this.systemDark ? 'dark' : 'light';
+  }
 
-  vaultStatus(): VaultStatus {
-    return { recovery: this.profileData.vaultRecovery, unprotected: this.profileData.vaultUnprotected };
+  isQuitting(): boolean {
+    return this.quitting;
+  }
+
+  windowsOf(runtime: WindowRuntime): BrowserWindowController[] {
+    return [...this.windows].filter((w) => w.runtime === runtime);
+  }
+
+  settingsChanged(runtime: WindowRuntime, everyWindow: boolean): void {
+    if (this.themeRuntime === null || this.themeRuntime === runtime) this.followTheme(runtime);
+    this.broadcast(everyWindow ? undefined : runtime);
+    this.broadcastPages({ type: 'data-changed' }, everyWindow ? undefined : runtime);
+  }
+
+  dataChanged(runtime: WindowRuntime, type = 'data-changed'): void {
+    this.broadcastPages({ type }, runtime);
   }
 
   /**
-   * The notice about the vault a window shows once: a reset in the run in which it happened,
-   * an unprotected key the first time it is seen. Returns null once it was handed out.
+   * Chromium has one colour scheme for the whole app, so web pages follow the theme of the
+   * window used last; the browser chrome and the pages of the browser follow the theme of
+   * their own user profile whichever window has the focus.
    */
-  takeVaultNotice(): string | null {
-    if (this.vaultNoticeTaken) return null;
-    this.vaultNoticeTaken = true;
-    const status = this.vaultStatus();
-    const notice = vaultNotice(status, this.pref('vaultUnprotectedNotified', false));
-    if (status.unprotected !== this.pref('vaultUnprotectedNotified', false)) this.setPref('vaultUnprotectedNotified', status.unprotected);
-    return notice;
-  }
-
-  createPrivateSession(): Session {
-    return this.prepare(session.fromPartition(`private-${randomUUID()}`), true);
+  private followTheme(runtime: WindowRuntime): void {
+    this.themeRuntime = runtime;
+    const wanted = runtime.settings().theme;
+    if (nativeTheme.themeSource !== wanted) nativeTheme.themeSource = wanted;
+    // Back on the theme of the system, what it is now is read again: no event tells of a
+    // change that happened while a user profile imposed its own.
+    if (wanted === 'system') this.systemDark = nativeTheme.shouldUseDarkColors;
   }
 
   // ------------------------------------------------------------- windows
 
+  /**
+   * Opens a window for its owner. The user profile of a regular or private window must be
+   * open already; `openUserWindow` opens it first when it may not be.
+   */
   openWindow(options: WindowOptions): BrowserWindowController {
-    const controller = new BrowserWindowController(this, options);
+    const { owner } = options;
+    let controller: BrowserWindowController;
+    if (owner.kind === 'agent') {
+      const runtime = new AgentRuntime(this, this.lookForAgentWindows());
+      controller = new BrowserWindowController(this, runtime, runtime.adopt(owner.session, owner.downloads), options);
+    } else if (owner.kind === 'user' || owner.kind === 'private') {
+      const runtime = this.runtimes.get(owner.profileId);
+      if (!runtime) throw new Error('The user profile of the window is not open');
+      const session = owner.kind === 'user' ? runtime.session : (options.privateSession ?? runtime.createPrivateSession());
+      controller = new BrowserWindowController(this, runtime, session, options);
+    } else {
+      throw new Error('Guest windows are not available');
+    }
     this.windows.add(controller);
+    if (this.themeRuntime === null) this.followTheme(controller.runtime);
     return controller;
+  }
+
+  /** Opens a window of a user profile, opening the user profile first when needed. */
+  async openUserWindow(profileId: string, options: { urls?: string[]; restore?: SavedWindow; isPrivate?: boolean } = {}): Promise<BrowserWindowController> {
+    await this.runtime(profileId);
+    const { isPrivate, ...rest } = options;
+    return this.openWindow({ owner: { kind: isPrivate ? 'private' : 'user', profileId }, ...rest });
+  }
+
+  /** Opens a window in the user profile the person used last. */
+  openInLastUsed(options: { urls?: string[]; isPrivate?: boolean } = {}): void {
+    void this.openUserWindow(this.defaultUserProfileId(), options).catch((error: unknown) => this.log(`window could not be opened: ${String(error)}`));
+  }
+
+  /** The look a window of an agent session starts with: that of the user profile used last, when it is open. */
+  private lookForAgentWindows(): Partial<UiSettings> {
+    const lastUsed = this.registry.lastUsed;
+    const runtime = (lastUsed ? this.runtimes.get(lastUsed) : undefined) ?? [...this.runtimes.values()][0];
+    if (!runtime) return {};
+    const { theme, accent, toolbarLayout, windowControls } = runtime.settings();
+    return { theme, accent, toolbarLayout, windowControls };
   }
 
   controllerFor(contents: WebContents): BrowserWindowController | null {
     return [...this.windows].find((w) => w.ownsWebContents(contents)) ?? null;
   }
 
-  openUrls(urls: string[]): void {
-    const target = [...this.windows].find((w) => !w.isPrivate);
-    if (!target) {
-      this.openWindow({ urls });
+  windowFocused(controller: BrowserWindowController): void {
+    this.lastFocused = controller;
+    this.followTheme(controller.runtime);
+    if (controller.owner.kind === 'user') this.registry.setLastUsed(controller.owner.profileId);
+  }
+
+  /**
+   * Opens addresses handed to the app from outside. With a username they open in that user
+   * profile; without one in the regular window used last, or in the user profile used last.
+   */
+  openUrls(urls: string[], username?: string): void {
+    const wanted = username ? this.registry.findByUsername(username) : null;
+    if (username && !wanted) this.log('a user profile asked for on the command line does not exist; the one used last is opened');
+    const regular = [...this.windows].filter((w) => w.owner.kind === 'user' && (!wanted || w.runtime.userProfileId === wanted.id));
+    const target = this.lastFocused && regular.includes(this.lastFocused) ? this.lastFocused : regular[0];
+    if (!target || urls.length === 0) {
+      void this.openUserWindow(wanted?.id ?? target?.runtime.userProfileId ?? this.defaultUserProfileId(), { urls }).catch((error: unknown) =>
+        this.log(`window could not be opened: ${String(error)}`),
+      );
       return;
     }
     for (const url of urls) target.addTab(url);
@@ -319,89 +318,75 @@ export class AppContext {
     target.win.focus();
   }
 
-  restoreOrOpen(urls: string[]): void {
-    const saved = readJson<{ windows: SavedWindow[] }>(this.sessionFile, { windows: [] });
-    const windows = (saved.windows ?? []).filter((w) => w.tabs.length > 0);
-    if (windows.length === 0) {
-      this.openWindow({ urls });
-      return;
+  /**
+   * Opens the app: the windows every user profile had open when the app last quit, or a new
+   * window in the user profile used last. Addresses from the command line go to the user
+   * profile named there, or to the first window opened.
+   */
+  async start(urls: string[], username?: string): Promise<void> {
+    const wanted = username ? this.registry.findByUsername(username) : null;
+    if (username && !wanted) this.log('a user profile asked for on the command line does not exist; the one used last is opened');
+    const fallback = wanted?.id ?? this.defaultUserProfileId();
+    let pending = urls;
+    let opened = 0;
+    for (const entry of this.registry.list()) {
+      let saved: SavedWindow[];
+      try {
+        saved = readSavedWindows(userProfileDir(this.userData, entry.id));
+      } catch {
+        saved = [];
+      }
+      for (const restore of saved) {
+        try {
+          const controller = await this.openUserWindow(entry.id, { restore });
+          opened++;
+          if (pending.length > 0 && (!wanted || wanted.id === entry.id)) {
+            for (const url of pending) controller.addTab(url);
+            pending = [];
+          }
+        } catch (error) {
+          this.log(`user profile ${entry.id}: a saved window could not be opened: ${String(error)}`);
+        }
+      }
     }
-    windows.forEach((restore, index) => {
-      const controller = this.openWindow({ restore });
-      if (index === 0) for (const url of urls) controller.addTab(url);
-    });
+    if (opened === 0 || pending.length > 0 || (wanted && !this.windowsOfUserProfile(wanted.id).length)) await this.openUserWindow(fallback, { urls: pending });
+  }
+
+  private windowsOfUserProfile(id: string): BrowserWindowController[] {
+    return [...this.windows].filter((w) => w.owner.kind === 'user' && w.owner.profileId === id);
   }
 
   windowClosed(controller: BrowserWindowController): void {
-    if (!this.quitting && !controller.isPrivate) {
-      // Keep the last regular window so the next start restores it.
-      const regular = [...this.windows].filter((w) => !w.isPrivate);
-      if (regular.length === 1) this.saveSessionNow();
-    }
     this.windows.delete(controller);
-    if (!this.quitting && [...this.windows].some((w) => !w.isPrivate)) this.scheduleSessionSave();
+    if (this.lastFocused === controller) this.lastFocused = null;
+    if (this.quitting || controller.owner.kind !== 'user') return;
+    const runtime = this.runtimes.get(controller.owner.profileId);
+    if (!runtime) return;
+    if (this.windowsOfUserProfile(controller.owner.profileId).length > 0) runtime.scheduleSessionSave();
+    // The last regular window of the app stays saved, so the next start opens it again. A
+    // user profile closed while another one stays open was closed on purpose.
+    else if ([...this.windows].some((w) => w.owner.kind === 'user')) runtime.forgetSession();
+    else runtime.saveSessionNow();
   }
 
   quit(): void {
     this.quitting = true;
-    this.saveSessionNow();
+    for (const runtime of this.runtimes.values()) runtime.saveSessionNow();
     app.quit();
   }
 
-  scheduleSessionSave(): void {
-    if (this.saveTimer || this.quitting) return;
-    this.saveTimer = setTimeout(() => {
-      this.saveTimer = null;
-      this.saveSessionNow();
-    }, 1500);
-  }
-
-  private saveSessionNow(): void {
-    const windows = [...this.windows].filter((w) => !w.isPrivate && !w.win.isDestroyed()).map((w) => w.snapshot());
-    if (windows.length > 0) this.lastSession = windows;
-    try {
-      writeJsonAtomic(this.sessionFile, { windows: this.lastSession });
-    } catch {
-      /* best effort: the profile directory may be going away during shutdown */
+  /** Sends the window state again: to the windows of one runtime, or to all of them. */
+  broadcast(runtime?: WindowRuntime): void {
+    for (const controller of this.windows) {
+      if (runtime && controller.runtime !== runtime) continue;
+      controller.pushState();
+      controller.sendToInternalPages({ type: 'appearance', theme: controller.runtime.theme(), accent: controller.runtime.settings().accent });
     }
   }
 
-  // ------------------------------------------------------------ settings
-
-  settings(): UiSettings {
-    return this.uiSettings;
-  }
-
-  theme(): ThemeMode {
-    return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
-  }
-
-  updateSettings(patch: Partial<UiSettings>): void {
-    const allowed = Object.keys(defaultUiSettings) as (keyof UiSettings)[];
-    const clean: Partial<UiSettings> = {};
-    for (const key of allowed) {
-      if (key in patch && typeof patch[key] === typeof defaultUiSettings[key]) {
-        (clean as Record<string, unknown>)[key] = patch[key];
-      }
-    }
-    this.uiSettings = { ...this.uiSettings, ...clean };
-    writeJsonAtomic(this.settingsFile, this.uiSettings);
-    this.applyTheme();
-    this.broadcast();
-    this.broadcastPages({ type: 'data-changed' });
-  }
-
-  private applyTheme(): void {
-    nativeTheme.themeSource = this.uiSettings.theme;
-  }
-
-  broadcast(): void {
-    for (const controller of this.windows) controller.pushState();
-    this.broadcastPages({ type: 'appearance', theme: this.theme(), accent: this.uiSettings.accent });
-  }
-
-  broadcastPages(event: { type: string; [key: string]: unknown }): void {
-    for (const controller of this.windows) controller.sendToInternalPages(event);
+  /** Tells the pages of the browser something changed: in the windows of one runtime, or in all of them. */
+  broadcastPages(event: { type: string; [key: string]: unknown }, runtime?: WindowRuntime): void {
+    for (const controller of this.windows) if (!runtime || controller.runtime === runtime) controller.sendToInternalPages(event);
   }
 
   // ------------------------------------------------------------ platform

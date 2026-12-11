@@ -1,5 +1,4 @@
-import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
-import nodePath from 'node:path';
+import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { hostPlatform, osFor } from '../os';
 import type { SystemProgram } from '../os/paths/types';
@@ -41,13 +40,4 @@ export function spawnSystemProgram(program: SystemProgram, args: string[]): Chil
     shell: false,
     stdio: ['pipe', 'pipe', 'ignore'],
   });
-}
-
-/** Starts another instance of this application, detached from the current one. */
-export function spawnApplication(args: string[], env: NodeJS.ProcessEnv): ChildProcess {
-  const executable = process.execPath;
-  if (!nodePath.isAbsolute(executable)) throw new Error('The application path is not absolute.');
-  const child = spawn(executable, args, { cwd: nodePath.dirname(executable), detached: true, stdio: 'ignore', shell: false, env });
-  child.unref();
-  return child;
 }

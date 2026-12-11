@@ -47,8 +47,9 @@ describe('system programs', () => {
   test('every start in the helper module uses a resolved path, never a literal name', () => {
     const text = readFileSync(join(mainDir, 'services', 'system-exec.ts'), 'utf8');
     const calls = [...text.matchAll(/\b(?:execFile|spawn)\(\s*([^,]+),/g)].map((match) => match[1]!.trim());
-    expect(calls.length).toBe(3);
-    for (const target of calls) expect(target === 'executable' || target.startsWith('systemProgramPath(')).toBe(true);
+    // The application no longer starts a copy of itself: user profiles share one process.
+    expect(calls.length).toBe(2);
+    for (const target of calls) expect(target.startsWith('systemProgramPath(')).toBe(true);
     expect(text).not.toMatch(/shell:\s*true/);
   });
 });
