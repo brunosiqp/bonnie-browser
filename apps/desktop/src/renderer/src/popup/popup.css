@@ -1,0 +1,89 @@
+@import '../theme.css';
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+body {
+  background: #f2f2f4;
+}
+
+:root[data-theme='dark'] body {
+  background: #1c1c1e;
+}
+
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.indicator {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.security-insecure .indicator {
+  color: #d9822b;
+}
+
+.security-certificate-error .indicator {
+  color: #d93025;
+  background: color-mix(in srgb, #d93025 12%, transparent);
+}
+
+.origin {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.origin-scheme,
+.origin-port {
+  color: var(--text-2);
+}
+
+.security-certificate-error .origin-scheme {
+  color: #d93025;
+  text-decoration: line-through;
+}
+
+.progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: progress 1.1s linear infinite;
+}
+
+@keyframes progress {
+  from {
+    background-position: -50% 0;
+  }
+  to {
+    background-position: 150% 0;
+  }
+}

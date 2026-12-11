@@ -13,6 +13,20 @@ extraResources:
   - from: out/cli
     to: cli
 asar: true
+# Switches of the runtime that are fixed in the shipped executable.
+electronFuses:
+  # Kept: the bundled command line client (resources/cli/bonnie.cmd) and the code sandbox of
+  # the agent platform run on the app's own runtime.
+  runAsNode: true
+  # The runtime takes no options from the environment and opens no inspector on request.
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  # The app is only ever loaded from its archive, whose contents are checked against the
+  # hash stored in the executable.
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  # Kept: the interface is loaded from files of the archive.
+  grantFileProtocolExtraPrivileges: true
 npmRebuild: false
 electronLanguages: [en-US, pt-BR]
 win:

@@ -1,7 +1,22 @@
 import type { BrowserStore } from '@bonnie/browser-core';
-import { BaseWindow, dialog, type Session } from 'electron';
+import { BaseWindow, dialog, type Session, type WebContents } from 'electron';
 
-const ALWAYS_ALLOWED = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'keyboardLock', 'window-management', 'speaker-selection']);
+/**
+ * Granted without asking. Full screen and the pointer lock stay here because the browser
+ * itself keeps the way out: it names the site when either starts, and Esc always ends it.
+ */
+const ALWAYS_ALLOWED = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'window-management', 'speaker-selection']);
+/**
+ * Never granted. A page holding the keyboard would receive Esc and the system shortcuts
+ * itself, which is exactly what the way out of full screen depends on.
+ */
+const ALWAYS_DENIED = new Set(['keyboardLock']);
+
+/** The answer for permissions that are never asked about, or null when the site settings decide. */
+export function fixedPermission(permission: string): boolean | null {
+  if (ALWAYS_DENIED.has(permission)) return false;
+  return ALWAYS_ALLOWED.has(permission) ? true : null;
+}
 
 const LABELS: Record<string, string> = {
   camera: 'use your camera',
@@ -38,7 +53,15 @@ function originOf(url: string): string | null {
  * Site permission handling: stored decisions are honoured, unknown ones are asked once
  * through a native prompt. Private sessions never persist a decision.
  */
-export function attachPermissions(session: Session, store: BrowserStore, options: { persist: boolean }): void {
+export function attachPermissions(
+  session: Session,
+  store: BrowserStore,
+  options: {
+    persist: boolean;
+    /** Called when a permission that is granted without asking is given to a page. */
+    granted?: (contents: WebContents, permission: string) => void;
+  },
+): void {
   const temporary = new Map<string, 'allow' | 'block'>();
   const lookup = (origin: string, name: string): 'allow' | 'block' | 'ask' => {
     const key = `${origin} ${name}`;
@@ -46,14 +69,20 @@ export function attachPermissions(session: Session, store: BrowserStore, options
   };
 
   session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
-    if (ALWAYS_ALLOWED.has(permission)) return true;
+    const fixed = fixedPermission(permission);
+    if (fixed !== null) return fixed;
     const origin = originOf(requestingOrigin || details.requestingUrl || '');
     if (!origin) return false;
     return names(permission, details.mediaType ? [details.mediaType] : undefined).every((name) => lookup(origin, name) !== 'block');
   });
 
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (ALWAYS_ALLOWED.has(permission)) return callback(true);
+    const fixed = fixedPermission(permission);
+    if (fixed !== null) {
+      // Told before the answer, so the window names the site by the time the grant takes effect.
+      if (fixed && contents) options.granted?.(contents, permission);
+      return callback(fixed);
+    }
     const origin = originOf(details.requestingUrl || contents.getURL());
     if (!origin) return callback(false);
     const wanted = names(permission, (details as { mediaTypes?: string[] }).mediaTypes);

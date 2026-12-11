@@ -10,10 +10,12 @@ import { registerInternalProtocol } from './internal';
 import { registerPageBridge } from './pages';
 import { registerAutofill } from './services/autofill';
 import { registerAsBrowser } from './services/default-browser';
-import { DownloadManager } from './services/downloads';
+import { vaultNotice, vaultStatusMessage, type VaultStatus } from '../shared/vault-notice';
+import { DownloadManager, type DownloadPolicy } from './services/downloads';
 import { ExtensionManager } from './services/extensions';
 import { NetworkGuard } from './services/network';
 import { attachPermissions } from './services/permissions';
+import { onTestProfile } from './profile-location';
 import { Updater } from './services/updater';
 import { BrowserWindowController, type SavedWindow, type WindowOptions } from './window';
 
@@ -69,6 +71,7 @@ export class AppContext {
   private saveTimer: NodeJS.Timeout | null = null;
   private quitting = false;
   private lastSession: SavedWindow[] = [];
+  private vaultNoticeTaken = false;
 
   static async create(): Promise<AppContext> {
     const userData = app.getPath('userData');
@@ -109,13 +112,36 @@ export class AppContext {
       onBlocked: (requestHost) => this.profileData.store.privacyStats.record(requestHost, 'tracker'),
       log: (message) => this.log(message),
     });
-    this.downloads = new DownloadManager(this.profileData.store, (filename, done) => {
-      this.broadcastPages({ type: 'downloads-changed' });
-      if (done) for (const controller of this.windows) controller.send({ type: 'toast', message: `Downloaded ${filename}` });
-    });
+    this.downloads = new DownloadManager(
+      this.profileData.store,
+      (filename, done, recorded, warning) => {
+        // Downloads of private windows and agent sessions are not part of the history and are
+        // not announced in the windows of the profile.
+        if (!recorded) {
+          // A private download has no entry to carry a warning: it is said in the private windows, without the name.
+          if (done && warning) {
+            for (const controller of this.windows) {
+              if (controller.isPrivate && controller.agentId === null) controller.send({ type: 'toast', message: 'A download could not be marked as coming from the internet' });
+            }
+          }
+          return;
+        }
+        this.broadcastPages({ type: 'downloads-changed' });
+        if (!done) return;
+        const message = warning ? `Downloaded ${filename}, but it could not be marked as coming from the internet` : `Downloaded ${filename}`;
+        for (const controller of this.windows) if (!controller.isPrivate) controller.send({ type: 'toast', message });
+      },
+      (message) => this.log(message),
+    );
     this.updater = new Updater(
       (message) => this.log(message),
       () => this.broadcastPages({ type: 'data-changed' }),
+      (version) => {
+        for (const controller of this.windows) {
+          controller.send({ type: 'toast', message: `Bonnie ${version} is available. Open Settings to download it.` });
+        }
+      },
+      onTestProfile(),
     );
     this.extensions = new ExtensionManager(join(userData, 'extensions'), this.profileSession(), (message) => this.log(message));
 
@@ -139,8 +165,12 @@ export class AppContext {
       this.saveSessionNow();
     });
     this.log(`start version=${app.getVersion()} chromium=${process.versions.chrome} packaged=${app.isPackaged}`);
+    const vaultMessage = vaultStatusMessage(this.vaultStatus());
+    if (vaultMessage) this.log(`vault status: ${vaultMessage}`);
     if (this.pref('blocking', true) && process.env['BONNIE_OFFLINE'] !== '1') void this.network.ensureEngine();
-    void this.extensions.loadAll();
+    void this.extensions.loadAll(
+      process.env['BONNIE_OFFLINE'] === '1' ? undefined : { chromiumVersion: process.versions.chrome ?? '130.0.0.0' },
+    );
     if (app.isPackaged) {
       if (process.env['BONNIE_NO_REGISTER'] !== '1') void registerAsBrowser();
       setTimeout(() => void this.updater.check().then((message) => this.log(`update check: ${message}`)), Number(process.env['BONNIE_UPDATE_DELAY_MS']) || 15_000);
@@ -198,7 +228,7 @@ export class AppContext {
 
   // ------------------------------------------------------------ sessions
 
-  private prepare(ses: Session, isPrivate: boolean, agent = false): Session {
+  private prepare(ses: Session, isPrivate: boolean, agent = false, downloads: DownloadPolicy = { record: !isPrivate && !agent }): Session {
     if (this.prepared.has(ses)) return ses;
     this.prepared.add(ses);
     if (agent) {
@@ -215,8 +245,15 @@ export class AppContext {
         .replace(/\s@?bonnie\S*\/\S+/i, ''),
     );
     this.network.attach(ses);
-    this.downloads.attach(ses);
-    attachPermissions(ses, this.profileData.store, { persist: !isPrivate });
+    // Only downloads of the profile itself enter the downloads history.
+    this.downloads.attach(ses, { ...downloads, record: downloads.record && !isPrivate && !agent });
+    attachPermissions(ses, this.profileData.store, {
+      persist: !isPrivate,
+      granted: (contents, permission) => {
+        if (permission !== 'pointerLock') return;
+        for (const controller of this.windows) controller.pointerLockStarted(contents);
+      },
+    });
     return ses;
   }
 
@@ -229,8 +266,27 @@ export class AppContext {
   }
 
   /** Prepares a session owned by something else (an agent session) with the browser's protocol and guards. */
-  adoptSession(ses: Session): Session {
-    return this.prepare(ses, true, true);
+  adoptSession(ses: Session, downloads?: DownloadPolicy): Session {
+    return this.prepare(ses, true, true, downloads ?? { record: false });
+  }
+
+  // --------------------------------------------------------------- vault
+
+  vaultStatus(): VaultStatus {
+    return { recovery: this.profileData.vaultRecovery, unprotected: this.profileData.vaultUnprotected };
+  }
+
+  /**
+   * The notice about the vault a window shows once: a reset in the run in which it happened,
+   * an unprotected key the first time it is seen. Returns null once it was handed out.
+   */
+  takeVaultNotice(): string | null {
+    if (this.vaultNoticeTaken) return null;
+    this.vaultNoticeTaken = true;
+    const status = this.vaultStatus();
+    const notice = vaultNotice(status, this.pref('vaultUnprotectedNotified', false));
+    if (status.unprotected !== this.pref('vaultUnprotectedNotified', false)) this.setPref('vaultUnprotectedNotified', status.unprotected);
+    return notice;
   }
 
   createPrivateSession(): Session {

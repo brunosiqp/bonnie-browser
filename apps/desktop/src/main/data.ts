@@ -14,6 +14,8 @@ import { looksLikeUrl, resolveInput, searchUrlFor } from './input';
 export class ProfileData implements DataLayer {
   /** Tells whether the vault had to be recovered or reset while opening. */
   vaultRecovery: 'backup' | 'reset' | null = null;
+  /** Tells whether the vault key sits on disk without operating system protection. */
+  vaultUnprotected = false;
 
   private constructor(
     readonly store: BrowserStore,
@@ -29,6 +31,7 @@ export class ProfileData implements DataLayer {
     const store = new BrowserStore(join(dir, 'browser.db'), { vault });
     const data = new ProfileData(store, vault, engine);
     data.vaultRecovery = keys.recovered;
+    data.vaultUnprotected = keys.unprotected;
     return data;
   }
 

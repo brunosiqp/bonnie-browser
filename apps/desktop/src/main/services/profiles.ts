@@ -1,8 +1,8 @@
 import { app } from 'electron';
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnApplication } from './system-exec';
 
 export interface BrowserProfile {
   id: string;
@@ -96,8 +96,7 @@ export function openProfile(id: string): void {
   if (!readRegistry().some((p) => p.id === id)) throw new Error('Profile not found.');
   const args = app.isPackaged ? [] : [app.getAppPath()];
   // The child keeps the same data root; only the profile differs.
-  const child = spawn(process.execPath, [...args, `--profile=${id}`], { detached: true, stdio: 'ignore', env: { ...process.env, BONNIE_USER_DATA: root } });
-  child.unref();
+  spawnApplication([...args, `--profile=${id}`], { ...process.env, BONNIE_USER_DATA: root });
 }
 
 export function removeProfile(id: string): void {

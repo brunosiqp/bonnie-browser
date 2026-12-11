@@ -61,7 +61,8 @@ export function registerAutofill(
         if (response === 0) {
           if (existing) await store.passwords.remove(existing.id);
           await store.passwords.save({ origin, username, password });
-          log(`password saved for ${host}`);
+          // The log never names the site a password belongs to.
+          log(existing ? 'saved password updated' : 'password saved');
         } else if (response === 2) neverSave.add(origin);
       } finally {
         asking.delete(origin);

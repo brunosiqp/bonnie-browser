@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppInfo, BookmarkNode, HistoryEntry, PasswordEntry, StartPageData, StartPageSections, Wallpaper } from '../shared/page-api';
 import type { UiSettings } from '../shared/types';
+import { vaultStatusMessage } from '../shared/vault-notice';
 import type { AppContext } from './context';
 import { SEARCH_ENGINES } from './input';
 import { isInternalUrl } from './internal';
@@ -59,6 +60,13 @@ export function registerPageBridge(ctx: AppContext): void {
     'app.appearance': () => ({ theme: ctx.theme(), accent: ctx.settings().accent }),
     'app.makeDefault': () => openDefaultAppsSettings(),
     'app.checkForUpdates': () => ctx.updater.check(),
+    // The address comes from the update state kept in the main process, never from the page.
+    'app.openUpdateDownload': () => {
+      const url = ctx.updater.current().downloadUrl;
+      if (url) ctx.openUrls([url]);
+      return Boolean(url);
+    },
+    'app.installUpdate': () => ctx.updater.installNow(),
     'app.allowInsecure': ([url], sender) => {
       const target = str(url);
       if (!/^http:\/\//i.test(target)) throw new Error('Invalid argument');
@@ -143,7 +151,8 @@ export function registerPageBridge(ctx: AppContext): void {
     'downloads.clear': () => ctx.downloads.clear(),
 
     'passwords.list': (): PasswordEntry[] => store.passwords.list().map((p) => ({ id: p.id, origin: p.origin, username: p.username })),
-    'passwords.reveal': ([id]) => store.passwords.reveal(str(id, 128)),
+    'passwords.vaultStatus': (): string | null => vaultStatusMessage(ctx.vaultStatus()),
+    'passwords.reveal':([id]) => store.passwords.reveal(str(id, 128)),
     'passwords.remove': ([id]) => store.passwords.remove(str(id, 128)),
     'passwords.importCsv': async () => {
       const picked = await dialog.showOpenDialog({ title: 'Import Passwords', filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] });

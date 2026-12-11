@@ -1,8 +1,5 @@
 import { app, shell } from 'electron';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const run = promisify(execFile);
+import { runSystemProgram } from './system-exec';
 
 export const PROG_ID = 'BonnieHTML';
 export const CLIENT_NAME = 'Bonnie';
@@ -54,7 +51,7 @@ export function registryKeysToRemove(): string[] {
 }
 
 async function reg(args: string[]): Promise<void> {
-  await run('reg.exe', args, { windowsHide: true });
+  await runSystemProgram('reg.exe', args);
 }
 
 /** Writes the registration for the running executable. Safe to call on every start. */
@@ -95,6 +92,6 @@ export async function openDefaultAppsSettings(): Promise<void> {
   } else if (process.platform === 'darwin') {
     for (const scheme of URL_SCHEMES) app.setAsDefaultProtocolClient(scheme);
   } else {
-    await run('xdg-settings', ['set', 'default-web-browser', 'bonnie.desktop']).catch(() => undefined);
+    await runSystemProgram('xdg-settings', ['set', 'default-web-browser', 'bonnie.desktop']).catch(() => undefined);
   }
 }

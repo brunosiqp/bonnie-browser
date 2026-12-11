@@ -1,7 +1,12 @@
 import type { CdpTransport, DriverExit, DriverLaunchOptions, DriverSession, SessionDriver } from '@bonnie/platform';
 import { session as electronSession, type Session, type WebContents } from 'electron';
+import { join } from 'node:path';
+import { agentUrlAllowed } from '../../shared/urls';
 import type { AppContext } from '../context';
 import type { BrowserWindowController } from '../window';
+import { NOT_AVAILABLE, forwardedTabParams, sessionDownloadDirAllowed, streamHandleOf, tabCommandRefusal, type TabCommandContext } from './agent-cdp-policy';
+import type { DownloadProgress } from './downloads';
+import { canonicalPath } from './paths';
 
 /**
  * Session driver backed by a visible Bonnie window. Every agent session gets a window of its
@@ -52,13 +57,33 @@ class TabSession implements DriverSession {
   private readonly connections = new Set<Connection>();
   private readonly exitListeners = new Set<(exit: DriverExit) => void>();
   private closed = false;
+  /** Directories whose files a client may attach to file inputs of this session. */
+  readonly uploadDirs: readonly string[];
+  /** Where downloads of this session are saved. */
+  private downloadDir: string;
 
   constructor(
     private readonly ctx: AppContext,
     private readonly ses: Session,
     private readonly options: DriverLaunchOptions,
   ) {
-    this.window = ctx.openWindow({ agent: { id: options.sessionId, session: ses }, urls: ['about:blank'] });
+    // Files the platform received for this session live below its work directory.
+    this.uploadDirs = [join(options.workDir, 'uploads'), join(options.workDir, 'agent-files')];
+    this.downloadDir = join(options.workDir, 'downloads');
+    this.window = ctx.openWindow({
+      agent: {
+        id: options.sessionId,
+        session: ses,
+        downloads: {
+          record: false,
+          directory: () => this.downloadDir,
+          observe: (progress) => {
+            for (const connection of this.connections) connection.download(progress);
+          },
+        },
+      },
+      urls: ['about:blank'],
+    });
     const { width, height } = options.viewport;
     if (options.fullscreen) this.window.win.maximize();
     else this.window.win.setContentSize(Math.max(520, width), Math.max(380, height + 52));
@@ -157,6 +182,17 @@ class TabSession implements DriverSession {
   }
 
   // ------------------------------------------------------- used by Connection
+
+  /**
+   * Takes the download directory a client asks for when it is one of this session: below its
+   * work directory, the directory the platform keeps for its downloads, or a volume. Any other
+   * directory is not taken and downloads keep going where they went before.
+   */
+  setDownloadDirectory(behavior: unknown, downloadPath: unknown): void {
+    if ((behavior !== 'allow' && behavior !== 'allowAndName') || typeof downloadPath !== 'string' || !downloadPath) return;
+    if (sessionDownloadDirAllowed(downloadPath, { workDir: this.options.workDir, sessionId: this.options.sessionId })) this.downloadDir = canonicalPath(downloadPath);
+    else this.ctx.log(`agent session ${this.options.sessionId}: a download directory that is not of this session was not taken`);
+  }
 
   drop(connection: Connection): void {
     this.connections.delete(connection);
@@ -258,34 +294,10 @@ class TabSession implements DriverSession {
   }
 }
 
-/**
- * Commands a client may not send through a tab's protocol session. From there the protocol could
- * otherwise reach other pages of this process (personal tabs, the browser's own interface) or
- * the machine itself.
- */
-const TAB_ALLOWED_TARGET_METHODS = new Set(['Target.setAutoAttach', 'Target.detachFromTarget', 'Target.getTargetInfo']);
-const TAB_ALLOWED_BROWSER_METHODS = new Set(['Browser.getVersion']);
-const TAB_BLOCKED_DOMAINS = new Set(['SystemInfo', 'Tethering', 'Cast', 'Extensions', 'PWA', 'DeviceAccess', 'FedCm', 'BackgroundService']);
-const TAB_BLOCKED_METHODS = new Set(['Page.setDownloadBehavior', 'Memory.forciblyPurgeJavaScriptMemory', 'Page.crash', 'Inspector.disable']);
-
-function tabCommandAllowed(method: string, params: Record<string, unknown> | undefined): boolean {
-  const domain = method.slice(0, method.indexOf('.'));
-  if (domain === 'Target') {
-    if (!TAB_ALLOWED_TARGET_METHODS.has(method)) return false;
-    // Asking about another target by id is how a client would look around.
-    return method !== 'Target.getTargetInfo' || params?.['targetId'] === undefined;
-  }
-  if (domain === 'Browser') return TAB_ALLOWED_BROWSER_METHODS.has(method);
-  if (TAB_BLOCKED_DOMAINS.has(domain) || TAB_BLOCKED_METHODS.has(method)) return false;
-  if (method === 'Page.navigate') {
-    const url = typeof params?.['url'] === 'string' ? params['url'] : '';
-    if (/^\s*(file|bonnie|chrome|devtools|view-source|chrome-extension):/i.test(url)) return false;
-  }
-  return true;
-}
-
 /** One protocol client. In page mode (`rootTab` set) messages without a session go to that tab. */
 class Connection implements CdpTransport {
+  /** Stream handles returned to this client by its own commands; the only ones it may read. */
+  private readonly streams = new Set<string>();
   private readonly messageListeners = new Set<(message: string) => void>();
   private readonly closeListeners = new Set<() => void>();
   private readonly sessionToTab = new Map<string, string>();
@@ -294,6 +306,7 @@ class Connection implements CdpTransport {
   private rootSession: string | null = null;
   private discover = false;
   private autoAttach = false;
+  private downloadEvents = false;
   private closed = false;
 
   constructor(
@@ -354,12 +367,38 @@ class Connection implements CdpTransport {
     if (envelope.sessionId) {
       const tabId = this.sessionToTab.get(envelope.sessionId) ?? this.childToTab.get(envelope.sessionId);
       if (!tabId) throw protocolError(-32001, 'Session with given id not found.');
-      if (!tabCommandAllowed(method, params)) throw protocolError(-32601, `'${method}' is not available in an agent session.`);
-      return this.owner.command(tabId, method, params, envelope.sessionId);
+      return this.tabCommand(tabId, method, params, envelope.sessionId);
     }
-    if (this.rootTab && !tabCommandAllowed(method, params)) throw protocolError(-32601, `'${method}' is not available in an agent session.`);
-    if (this.rootTab) return this.owner.command(this.rootTab, method, params, await this.openRoot());
-    return this.browserCommand(method, params ?? {});
+    if (this.rootTab) {
+      // Checked before the session is opened, so a refused command never touches the page.
+      this.checkTabCommand(method, params);
+      return this.tabCommand(this.rootTab, method, params, await this.openRoot());
+    }
+    return this.browserCommand(method, typeof params === 'object' && params !== null && !Array.isArray(params) ? params : {});
+  }
+
+  /** Throws the protocol error a client gets for a command that is not open to agent sessions. */
+  private checkTabCommand(method: string, params: unknown): TabCommandContext {
+    const context: TabCommandContext = { uploadDirs: this.owner.uploadDirs, streams: this.streams };
+    const refused = tabCommandRefusal(method, params, context);
+    if (refused) throw protocolError(-32601, refused);
+    return context;
+  }
+
+  /** Forwards a command to a page, after the filter every page command goes through. */
+  private async tabCommand(tabId: string, method: string, params: Record<string, unknown> | undefined, sessionId: string): Promise<unknown> {
+    const context = this.checkTabCommand(method, params);
+    let forwarded: Record<string, unknown> | undefined;
+    try {
+      forwarded = forwardedTabParams(method, params, context);
+    } catch (error) {
+      throw protocolError(-32601, error instanceof Error ? error.message : String(error));
+    }
+    const result = await this.owner.command(tabId, method, forwarded, sessionId);
+    const stream = streamHandleOf(method, result);
+    if (stream) this.streams.add(stream);
+    if (method === 'IO.close' && typeof params?.['handle'] === 'string') this.streams.delete(params['handle']);
+    return result;
   }
 
   private async browserCommand(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -372,8 +411,12 @@ class Connection implements CdpTransport {
       case 'Browser.getWindowForTarget':
         return { windowId: 1, bounds: this.owner.windowBounds() };
       case 'Browser.setWindowBounds':
-      case 'Browser.setDownloadBehavior':
       case 'Security.setIgnoreCertificateErrors':
+        return {};
+      case 'Browser.setDownloadBehavior':
+        // Downloads stay inside the data of the agent platform; a directory elsewhere is not taken.
+        this.downloadEvents = params['eventsEnabled'] === true;
+        this.owner.setDownloadDirectory(params['behavior'], params['downloadPath']);
         return {};
       case 'Target.setDiscoverTargets':
         this.discover = params['discover'] !== false;
@@ -408,8 +451,11 @@ class Connection implements CdpTransport {
         this.emit({ method: 'Target.detachedFromTarget', params: { sessionId, targetId: this.owner.info(tabId)?.['targetId'] } });
         return {};
       }
-      case 'Target.createTarget':
-        return { targetId: await this.owner.createTab(String(params['url'] ?? 'about:blank'), params['background'] === true) };
+      case 'Target.createTarget': {
+        const url = params['url'] === undefined || params['url'] === '' ? 'about:blank' : params['url'];
+        if (!agentUrlAllowed(url)) throw protocolError(-32602, `'Target.createTarget' ${NOT_AVAILABLE}: this address cannot be opened.`);
+        return { targetId: await this.owner.createTab(String(url), params['background'] === true) };
+      }
       case 'Target.closeTarget': {
         const tabId = this.owner.tabFor(String(params['targetId'] ?? ''));
         if (!tabId) throw protocolError(-32602, 'No target with given id found');
@@ -472,6 +518,17 @@ class Connection implements CdpTransport {
     if (method === 'Target.detachedFromTarget' && typeof params['sessionId'] === 'string') this.childToTab.delete(params['sessionId']);
     if (sessionId === this.rootSession) this.emit({ method, params });
     else this.emit({ method, params, sessionId });
+  }
+
+  /** Download progress of the session, for browser-level clients that asked for it. */
+  download(progress: DownloadProgress): void {
+    if (this.rootTab || !this.downloadEvents) return;
+    if (progress.state === 'started') {
+      this.emit({ method: 'Browser.downloadWillBegin', params: { frameId: '', guid: progress.id, url: progress.url, suggestedFilename: progress.filename } });
+      return;
+    }
+    const state = progress.state === 'completed' ? 'completed' : progress.state === 'cancelled' ? 'canceled' : 'inProgress';
+    this.emit({ method: 'Browser.downloadProgress', params: { guid: progress.id, totalBytes: progress.totalBytes, receivedBytes: progress.receivedBytes, state } });
   }
 
   tabAdded(tabId: string): void {

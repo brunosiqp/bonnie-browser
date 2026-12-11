@@ -1,5 +1,5 @@
 // Launches the built desktop app on a throwaway profile and exposes helpers to drive it.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -41,11 +41,27 @@ export function removeDir(dir) {
   }
 }
 
+/**
+ * Presses a key in the windows of the app the way the keyboard delivers it, so the browser
+ * handles it before any page does. Keys sent over the debugging protocol go straight to the
+ * page and skip that step. Windows only.
+ */
+export function pressNativeKey(child, virtualKey) {
+  const system = process.env.SystemRoot ?? 'C:\\Windows';
+  execFileSync(
+    join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'native-key.ps1'), '-ProcessId', String(child.pid), '-VirtualKey', String(virtualKey)],
+    { stdio: 'ignore', windowsHide: true },
+  );
+}
+export const VK_ESCAPE = 0x1b;
+
 /** Starts the app. Returns helpers bound to the browser chrome page. */
 export async function launchApp({ userData, args = [], env = {} } = {}) {
   const port = 9700 + Math.floor(Math.random() * 250);
   const child = spawn(require('electron'), [desktopDir, `--remote-debugging-port=${port}`, ...args], {
-    env: { ...process.env, BONNIE_USER_DATA: userData, BONNIE_OFFLINE: '1', BONNIE_FORCE_THEME: 'light', ...env },
+    // Downloads of a test run never land in the folder of the person.
+    env: { ...process.env, BONNIE_USER_DATA: userData, BONNIE_DOWNLOADS_DIR: join(userData, 'test-downloads'), BONNIE_OFFLINE: '1', BONNIE_FORCE_THEME: 'light', ...env },
     stdio: 'ignore',
   });
   const exited = new Promise((r) => child.once('exit', r));
@@ -74,6 +90,13 @@ export async function launchApp({ userData, args = [], env = {} } = {}) {
 export async function startSite() {
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
+    if (url.pathname.startsWith('/download/')) {
+      // A file offered as an attachment, for the download tests.
+      res.setHeader('content-type', 'application/octet-stream');
+      res.setHeader('content-disposition', `attachment; filename="${url.pathname.slice('/download/'.length).replace(/[^\w.-]/g, '_')}"`);
+      res.end(Buffer.alloc(4096, 65));
+      return;
+    }
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (url.pathname === '/login') {
       res.end('<title>Sign in</title><form method="post" action="/done"><input name="user" type="email" id="user"><input name="pass" type="password" id="pass"><button id="go">Sign in</button></form>');

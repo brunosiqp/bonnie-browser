@@ -48,6 +48,8 @@ export interface DownloadEntry {
   receivedBytes: number;
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted' | 'paused';
   startedAt: number;
+  /** Set when the file could not be marked as downloaded from the internet. */
+  warning?: string;
 }
 
 export interface PasswordEntry {

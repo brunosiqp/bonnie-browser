@@ -1,7 +1,7 @@
 import type { KeyProvider } from '@bonnie/vault';
 import { safeStorage } from 'electron';
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { spawnSystemProgram } from './system-exec';
 
 /**
  * Stores the vault master key wrapped by the operating system.
@@ -15,6 +15,11 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 export class OsKeyProvider implements KeyProvider {
   /** Set when an unreadable vault had to be set aside during `load`. */
   recovered: 'backup' | 'reset' | null = null;
+  /**
+   * Set while the key sits on disk without being wrapped by the operating system, because no
+   * encryption backend was available when it was read or written.
+   */
+  unprotected = false;
 
   constructor(
     private readonly keyPath: string,
@@ -32,9 +37,21 @@ export class OsKeyProvider implements KeyProvider {
       if (fromBackup) await this.save(fromBackup);
       return fromBackup;
     }
-    const stored = Buffer.from(readFileSync(this.keyPath, 'utf8').trim(), 'base64');
-    if (!safeStorage.isEncryptionAvailable()) return stored;
+    const { format, payload } = parseKeyFile(readFileSync(this.keyPath, 'utf8'));
+    const stored = Buffer.from(payload, 'base64');
+    if (format === 'plain') {
+      // Written while no encryption backend was available: wrap it as soon as one is.
+      if (safeStorage.isEncryptionAvailable()) this.writePrimary(stored);
+      else this.markUnprotected();
+      return stored;
+    }
+    // Files from before the format marker are wrapped when a backend exists and plain otherwise.
+    if (format === 'legacy' && !safeStorage.isEncryptionAvailable()) {
+      this.markUnprotected();
+      return stored;
+    }
     try {
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('no encryption backend is available for a wrapped key');
       const key = Buffer.from(safeStorage.decryptString(stored), 'base64');
       if (!existsSync(this.backupPath)) void this.saveBackup(key);
       return key;
@@ -68,8 +85,16 @@ export class OsKeyProvider implements KeyProvider {
   }
 
   private writePrimary(key: Buffer): void {
-    const stored = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key.toString('base64')) : key;
-    writeFileSync(this.keyPath, stored.toString('base64'), { mode: 0o600 });
+    const wrapped = safeStorage.isEncryptionAvailable();
+    const stored = wrapped ? safeStorage.encryptString(key.toString('base64')) : key;
+    writeFileSync(this.keyPath, formatKeyFile(wrapped ? 'wrapped' : 'plain', stored.toString('base64')), { mode: 0o600 });
+    if (wrapped) this.unprotected = false;
+    else this.markUnprotected();
+  }
+
+  private markUnprotected(): void {
+    if (!this.unprotected) this.log('vault key is stored without operating system protection: no encryption backend is available');
+    this.unprotected = true;
   }
 
   private async saveBackup(key: Buffer): Promise<void> {
@@ -95,6 +120,20 @@ export class OsKeyProvider implements KeyProvider {
   }
 }
 
+export type KeyFileFormat = 'wrapped' | 'plain' | 'legacy';
+
+/** The key file says how its payload is stored: `wrapped:<base64>` or `plain:<base64>`. */
+export function formatKeyFile(format: 'wrapped' | 'plain', payload: string): string {
+  return `${format}:${payload}`;
+}
+
+/** Files written before the marker existed hold the bare base64 payload. */
+export function parseKeyFile(text: string): { format: KeyFileFormat; payload: string } {
+  const match = /^(wrapped|plain):(.*)$/s.exec(text.trim());
+  if (match) return { format: match[1] as 'wrapped' | 'plain', payload: match[2]!.trim() };
+  return { format: 'legacy', payload: text.trim() };
+}
+
 /** Runs DPAPI for the current user. The value travels over stdin, never on the command line. */
 function dpapi(operation: 'Protect' | 'Unprotect', base64: string): Promise<string> {
   const script =
@@ -103,10 +142,7 @@ function dpapi(operation: 'Protect' | 'Unprotect', base64: string): Promise<stri
     `$o=[Security.Cryptography.ProtectedData]::${operation}($i,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);` +
     '[Console]::Out.Write([Convert]::ToBase64String($o))';
   return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    const child = spawnSystemProgram('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
     let out = '';
     const timer = setTimeout(() => {
       child.kill();

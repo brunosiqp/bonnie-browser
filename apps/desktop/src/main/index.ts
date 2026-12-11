@@ -1,13 +1,36 @@
 import { app, protocol } from 'electron';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { DEBUGGING_SWITCHES, debuggingSwitchesRefused } from '../shared/debugging';
 import { INTERNAL_SCHEME } from '../shared/types';
 import { startAgentPlatform } from './services/agent-platform';
+import { canonicalPath, isPathInside } from './services/paths';
 import { selectProfileFromArgv } from './services/profiles';
 import { AppContext } from './context';
+import { profileLocation } from './profile-location';
 
 const customUserData = process.env['BONNIE_USER_DATA'];
+// Read before it is overridden: the data directory an installed build uses on its own.
+const defaultUserData = app.isPackaged ? app.getPath('userData') : null;
 if (customUserData) app.setPath('userData', customUserData);
 else if (!app.isPackaged) app.setPath('userData', join(app.getPath('appData'), 'Bonnie Browser Dev'));
+
+// An installed build on the profile of the user never opens a debugging endpoint: any
+// local program could connect to it and read every page and cookie. The switches are
+// honoured only on a profile directory given explicitly that lies outside the data directory
+// of the user (secondary profiles live inside it), which is how tests drive the app.
+profileLocation.explicit = Boolean(customUserData);
+profileLocation.insideDefault = Boolean(
+  customUserData &&
+    defaultUserData &&
+    (isPathInside(customUserData, defaultUserData) || isPathInside(canonicalPath(customUserData), canonicalPath(defaultUserData))),
+);
+if (debuggingSwitchesRefused(app.isPackaged, profileLocation)) {
+  for (const name of DEBUGGING_SWITCHES) app.commandLine.removeSwitch(name);
+}
+
+// Tests that run on a throwaway profile also keep their downloads out of the folder of the person.
+const customDownloads = process.env['BONNIE_DOWNLOADS_DIR'];
+if (customDownloads && customUserData && !profileLocation.insideDefault && isAbsolute(customDownloads)) app.setPath('downloads', customDownloads);
 
 selectProfileFromArgv(process.argv);
 

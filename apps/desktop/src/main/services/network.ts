@@ -2,9 +2,9 @@ import { ElectronBlocker, fromElectronDetails } from '@ghostery/adblocker-electr
 import { net, type Session } from 'electron';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isLocalNetworkHost } from '../../shared/urls';
 
 const ENGINE_MAX_AGE_MS = 4 * 24 * 60 * 60 * 1000;
-const LOCAL_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|.*\.(local|localhost|test|internal)$)/i;
 
 export interface NetworkGuardOptions {
   cacheDir: string;
@@ -92,7 +92,8 @@ export class NetworkGuard {
         if (
           url.protocol === 'http:' &&
           this.options.httpsFirstEnabled() &&
-          !LOCAL_HOST.test(url.hostname) &&
+          // Decided on the parsed host: only real local names and private address literals are exempt.
+          !isLocalNetworkHost(url.hostname) &&
           !this.insecureAllowed.has(url.host)
         ) {
           this.upgraded.add(url.host);

@@ -7,10 +7,14 @@ import {
   dialog,
   nativeTheme,
   shell,
+  type BrowserWindowConstructorOptions,
+  type HandlerDetails,
   type Input,
   type MenuItemConstructorOptions,
   type Session,
   type WebContents,
+  type WebPreferences,
+  type WindowOpenHandlerResponse,
 } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -27,9 +31,22 @@ import {
   type UiEvent,
   type WindowState,
 } from '../shared/types';
+import { newWindowStorage } from '../shared/link-windows';
+import { OpenLimiter, blockedPopupsMessage } from '../shared/open-limiter';
+import { agentShortcutAllowed } from '../shared/shortcuts';
+import { formatOrigin, originParts, pageSecurity, parsePopupFeatures } from '../shared/popup';
+import { agentUrlAllowed, isInternalAddress, pageOpenUrlAllowed } from '../shared/urls';
+import { fullscreenHintText, pointerLockHintText } from '../shared/fullscreen-hint';
+import { FullscreenHint, exitHtmlFullscreen, releasePointerLock } from './fullscreen-hint';
 import { resolveInput } from './input';
 import { internalUrl, isInternalUrl } from './internal';
 import type { AppContext } from './context';
+import { guardInternalNavigation, mainFrameOrigin } from './page-guards';
+import { PopupWindow } from './popup-window';
+import type { DownloadPolicy } from './services/downloads';
+
+/** Image formats that cannot carry script, the only `data:` addresses opened from a page menu. */
+const PLAIN_IMAGE_DATA = /^data:image\/(png|jpeg|gif|webp|avif|bmp)[;,]/i;
 
 interface Tab {
   id: string;
@@ -45,6 +62,10 @@ interface Tab {
   lastActive: number;
   thumbnail: string | null;
   zoom: number;
+  /** True while the page of the tab is in HTML full screen. */
+  htmlFullscreen: boolean;
+  /** True from the moment the page was given the mouse pointer until Esc or a new document. */
+  pointerLock: boolean;
 }
 
 export interface SavedTab {
@@ -64,10 +85,12 @@ export interface SavedWindow {
 
 export interface WindowOptions {
   isPrivate?: boolean;
+  /** For a private window: the private session to stay in, instead of a fresh one. */
+  privateSession?: Session;
   urls?: string[];
   restore?: SavedWindow;
   /** Marks a window driven by an agent session; it gets its own storage and never touches personal data. */
-  agent?: { id: string; session: Session };
+  agent?: { id: string; session: Session; downloads?: DownloadPolicy };
 }
 
 export type TabEvent = { type: 'added' | 'removed' | 'changed'; tabId: string } | { type: 'window-closed' };
@@ -120,6 +143,8 @@ export class BrowserWindowController {
   private readonly tabListeners = new Set<(event: TabEvent) => void>();
   private readonly session: Session;
   private tabs: Tab[] = [];
+  /** Windows opened by pages of this window with `window.open`, by id. */
+  private readonly popups = new Map<string, PopupWindow>();
   private groups: TabGroup[] = [];
   private activeId: string | null = null;
   private closed: SavedTab[] = [];
@@ -129,6 +154,9 @@ export class BrowserWindowController {
   private uiReady = false;
   private stateTimer: NodeJS.Timeout | null = null;
   private readonly suspendTimer: NodeJS.Timeout;
+  /** Limits on the tabs and popups pages of this window open by themselves. */
+  private readonly openLimiter = new OpenLimiter();
+  private readonly fullscreenHint: FullscreenHint;
 
   constructor(
     private readonly ctx: AppContext,
@@ -136,7 +164,11 @@ export class BrowserWindowController {
   ) {
     this.agentId = options.agent?.id ?? null;
     this.isPrivate = (options.isPrivate ?? false) || this.agentId !== null;
-    this.session = options.agent ? ctx.adoptSession(options.agent.session) : this.isPrivate ? ctx.createPrivateSession() : ctx.profileSession();
+    this.session = options.agent
+      ? ctx.adoptSession(options.agent.session, options.agent.downloads)
+      : this.isPrivate
+        ? (options.privateSession ?? ctx.createPrivateSession())
+        : ctx.profileSession();
     const bounds = options.restore?.bounds;
     this.win = new BaseWindow({
       width: bounds?.width ?? 1320,
@@ -162,6 +194,23 @@ export class BrowserWindowController {
     });
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
+    this.fullscreenHint = new FullscreenHint(this.win, {
+      returnFocus: () => {
+        const contents = this.activeWebContents();
+        if (contents && !contents.isDestroyed()) contents.focus();
+      },
+      escape: () => {
+        const tab = this.active();
+        const contents = tab?.view?.webContents;
+        if (!tab || !contents || contents.isDestroyed()) return;
+        if (tab.pointerLock) {
+          tab.pointerLock = false;
+          releasePointerLock(contents);
+          if (!tab.htmlFullscreen) this.fullscreenHint.hide();
+        }
+        if (tab.htmlFullscreen) exitHtmlFullscreen(contents, this.win);
+      },
+    });
     this.layout();
     const devServer = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
     if (devServer) void this.ui.webContents.loadURL(`${devServer}/index.html`);
@@ -181,6 +230,8 @@ export class BrowserWindowController {
     }
     this.win.on('closed', () => {
       clearInterval(this.suspendTimer);
+      this.fullscreenHint.hide();
+      for (const popup of [...this.popups.values()]) popup.close();
       for (const tab of this.tabs) tab.view?.webContents.close();
       this.ui.webContents.close();
       this.emitTab({ type: 'window-closed' });
@@ -218,10 +269,7 @@ export class BrowserWindowController {
   private tabState(tab: Tab): TabState {
     const wc = tab.view?.webContents;
     const url = tab.url;
-    let security: TabState['security'] = 'insecure';
-    if (isInternalUrl(url) || url.startsWith('about:')) security = 'internal';
-    else if (url.startsWith('https:')) security = 'secure';
-    else if (url.startsWith('file:') || /^http:\/\/(localhost|127\.0\.0\.1)/.test(url)) security = 'local';
+    const security = pageSecurity(url);
     return {
       id: tab.id,
       url,
@@ -280,6 +328,7 @@ export class BrowserWindowController {
     if (this.win.isDestroyed()) return;
     const { width, height } = this.win.getContentBounds();
     this.ui.setBounds({ x: 0, y: 0, width, height });
+    this.fullscreenHint.layout();
     const tab = this.active();
     if (!tab?.view) return;
     if (this.win.isFullScreen() && this.insets.top === 0) {
@@ -312,6 +361,7 @@ export class BrowserWindowController {
     const tab = this.active();
     if (on) this.win.contentView.addChildView(this.ui);
     else if (tab?.view) this.win.contentView.addChildView(tab.view);
+    this.fullscreenHint.raise();
   }
 
   // ----------------------------------------------------------------- tabs
@@ -322,6 +372,22 @@ export class BrowserWindowController {
 
   private find(id: string): Tab | undefined {
     return this.tabs.find((t) => t.id === id);
+  }
+
+  /**
+   * True for the browser chrome and the tabs of this window. Popup windows are left out on
+   * purpose: the privileged page bridge and autofill never trust a page inside a popup.
+   */
+  /**
+   * A page of this window was given the mouse pointer: the window says which site holds it and
+   * how to get it back. A popup keeps its address strip in view and shows no notice.
+   */
+  pointerLockStarted(contents: WebContents): void {
+    const tab = this.tabs.find((t) => t.view?.webContents === contents);
+    if (!tab || contents.isDestroyed()) return;
+    tab.pointerLock = true;
+    // In full screen the notice already on screen names the site and the same key.
+    if (tab.id === this.activeId && !tab.htmlFullscreen) this.fullscreenHint.show(pointerLockHintText(contents.getURL(), mainFrameOrigin(contents)));
   }
 
   ownsWebContents(contents: WebContents): boolean {
@@ -347,12 +413,18 @@ export class BrowserWindowController {
     for (const listener of this.tabListeners) listener(event);
   }
 
+  /** Every page of this window that a session driver can address: its tabs, then its popup windows. */
   tabSummaries(): { id: string; url: string; title: string }[] {
-    return this.tabs.map((t) => ({ id: t.id, url: t.url, title: t.title }));
+    return [
+      ...this.tabs.map((t) => ({ id: t.id, url: t.url, title: t.title })),
+      ...[...this.popups.values()].map((p) => ({ id: p.id, url: p.url(), title: p.title() })),
+    ];
   }
 
-  /** The page of a tab, loading it first when it was suspended. */
+  /** The page of a tab or popup, loading it first when it was suspended. */
   tabWebContents(id: string): WebContents | null {
+    const popup = this.popups.get(id);
+    if (popup) return popup.contents.isDestroyed() ? null : popup.contents;
     const tab = this.find(id);
     if (!tab) return null;
     this.wake(tab);
@@ -367,20 +439,96 @@ export class BrowserWindowController {
     return this.active()?.view?.webContents ?? null;
   }
 
-  private createView(tab: Tab): WebContentsView {
-    const view = new WebContentsView({
-      webPreferences: {
-        session: this.session,
-        preload: join(__dirname, '../preload/page.js'),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webviewTag: false,
-        spellcheck: true,
+  /** Web preferences of every page of this window, in a tab or in a popup alike. */
+  private pagePreferences(): WebPreferences {
+    return {
+      session: this.session,
+      preload: join(__dirname, '../preload/page.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: true,
+    };
+  }
+
+  /**
+   * Decides what `window.open` does. A request for a real popup gets a window composed by the
+   * browser (address strip on top, page below) that keeps `window.opener`; everything else
+   * opens as a tab. `tab` is the opening tab, or null when a popup opens another window.
+   */
+  private handleWindowOpen(details: HandlerDetails, tab: Tab | null, opener: WebContents): WindowOpenHandlerResponse {
+    const { url, disposition } = details;
+    const openerUrl = opener.isDestroyed() ? '' : opener.getURL();
+    // An agent session stays on the web; a web page opens web addresses only; the browser's
+    // own pages may also open each other.
+    const allowed = this.agentId ? agentUrlAllowed(url) : pageOpenUrlAllowed(url) || (isInternalAddress(openerUrl) && isInternalAddress(url));
+    const popup = disposition === 'new-window' && allowed;
+    if (!allowed && !this.agentId) return { action: 'deny' };
+
+    // The request carries no sign of a click, so every opener gets an allowance instead:
+    // a few popup windows at a time and a bounded number of openings per period.
+    // A popup spends the allowance of the tab its chain started from.
+    const openingPopup = tab ? undefined : [...this.popups.values()].find((p) => p.contents === opener);
+    const openerId = openingPopup?.openerId ?? opener.id;
+    const live = [...this.popups.values()].filter((p) => p.openerId === openerId).length;
+    if (this.openLimiter.request(openerId, popup, live, Date.now(), this.popups.size) !== 'allow') {
+      if (this.openLimiter.shouldAnnounce(openerId)) this.send({ type: 'toast', message: blockedPopupsMessage(formatOrigin(originParts(openerUrl))) });
+      return { action: 'deny' };
+    }
+    if (popup) {
+      return {
+        action: 'allow',
+        // The popup is closed with this window, not when the opening tab navigates or closes.
+        outlivesOpener: true,
+        overrideBrowserWindowOptions: { webPreferences: this.pagePreferences() },
+        createWindow: (options) => this.openPopup(options, details.features, openerId),
+      };
+    }
+    // An address an agent session may not open becomes a blank tab (see `addTab`).
+    this.addTab(url, { background: disposition === 'background-tab', ...(tab ? { after: tab.id, groupId: tab.groupId } : {}) });
+    return { action: 'deny' };
+  }
+
+  private openPopup(options: BrowserWindowConstructorOptions, features: string, openerId: number): WebContents {
+    // Electron hands over the contents it created for the popup; nothing else from `options`
+    // (frame, kiosk, transparency, ...) is used, and the feature string only gives size and position.
+    const contents =
+      (options as BrowserWindowConstructorOptions & { webContents?: WebContents }).webContents ??
+      new WebContentsView({ webPreferences: this.pagePreferences() }).webContents;
+    const contentsId = contents.id;
+    const popup = new PopupWindow(
+      {
+        iconPath: this.ctx.iconPath,
+        theme: () => this.ctx.theme(),
+        anchor: () => (this.win.isDestroyed() ? null : this.win.getBounds()),
+        contextMenu: (wc, params, win) => this.pageContextMenu(wc, params, win),
+        windowOpen: (next) => this.handleWindowOpen(next, null, contents),
+        changed: (p) => {
+          if (this.popups.has(p.id)) this.emitTab({ type: 'changed', tabId: p.id });
+        },
+        closed: (p) => {
+          this.openLimiter.forget(contentsId);
+          if (this.popups.delete(p.id)) this.emitTab({ type: 'removed', tabId: p.id });
+        },
       },
+      contents,
+      parsePopupFeatures(features),
+      openerId,
+    );
+    this.popups.set(popup.id, popup);
+    // Listeners attach a debugger to new pages; let the window finish opening first.
+    setImmediate(() => {
+      if (this.popups.has(popup.id)) this.emitTab({ type: 'added', tabId: popup.id });
     });
+    return contents;
+  }
+
+  private createView(tab: Tab): WebContentsView {
+    const view = new WebContentsView({ webPreferences: this.pagePreferences() });
     view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff');
     const wc = view.webContents;
+    const contentsId = wc.id;
     wc.setAudioMuted(tab.muted);
     const refresh = (): void => {
       if (wc.isDestroyed()) return;
@@ -454,6 +602,20 @@ export class BrowserWindowController {
       this.pushState();
     });
     wc.on('before-input-event', (event, input) => {
+      // Esc always leaves full screen. It is taken here, before the page sees the key.
+      if (input.type === 'keyDown' && input.key === 'Escape') {
+        // Esc also gives the pointer back; the page still receives the key in that case.
+        if (tab.pointerLock) {
+          tab.pointerLock = false;
+          releasePointerLock(wc);
+          if (!tab.htmlFullscreen) this.fullscreenHint.hide();
+        }
+        if (tab.htmlFullscreen) {
+          event.preventDefault();
+          exitHtmlFullscreen(wc, this.win);
+          return;
+        }
+      }
       if (this.handleShortcut(input)) event.preventDefault();
     });
     wc.on('focus', () => {
@@ -464,17 +626,29 @@ export class BrowserWindowController {
     });
     wc.on('context-menu', (_e, params) => this.pageContextMenu(wc, params));
     wc.on('enter-html-full-screen', () => {
+      tab.htmlFullscreen = true;
       this.insets = { left: 0, top: 0, right: 0, bottom: 0 };
       this.layout();
+      // Says which site covers the screen and how to leave, in a view the page cannot reach.
+      if (tab.id === this.activeId) this.fullscreenHint.show(fullscreenHintText(wc.getURL(), mainFrameOrigin(wc)));
     });
+    wc.on('leave-html-full-screen', () => {
+      tab.htmlFullscreen = false;
+      this.fullscreenHint.hide();
+    });
+    wc.once('destroyed', () => {
+      this.openLimiter.forget(contentsId);
+      if (tab.htmlFullscreen || tab.pointerLock) this.fullscreenHint.hide();
+      tab.htmlFullscreen = false;
+      tab.pointerLock = false;
+    });
+    // A new document holds no pointer.
+    wc.on('did-navigate', () => {
+      tab.pointerLock = false;
+    });
+    guardInternalNavigation(wc);
     wc.on('zoom-changed', (_e, direction) => this.zoom(direction === 'in' ? 0.1 : -0.1));
-    wc.setWindowOpenHandler(({ url, disposition }) => {
-      if (disposition === 'new-window' && !this.agentId) {
-        return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { session: this.session, sandbox: true } } };
-      }
-      this.addTab(url, { background: disposition === 'background-tab', after: tab.id, groupId: tab.groupId });
-      return { action: 'deny' };
-    });
+    wc.setWindowOpenHandler((details) => this.handleWindowOpen(details, tab, wc));
     return view;
   }
 
@@ -483,8 +657,8 @@ export class BrowserWindowController {
     opts: { background?: boolean; pinned?: boolean; groupId?: string | null; after?: string; title?: string; lazy?: boolean } = {},
   ): string {
     let url = input === NEWTAB_URL ? input : resolveInput(input, this.ctx.settings().searchEngine);
-    // Agent sessions stay on the web: no browser pages, no local files.
-    if (this.agentId && /^(bonnie|file|view-source|chrome-extension):/i.test(url)) url = 'about:blank';
+    // Agent sessions stay on the web: no browser pages, no local files, nothing but the allowed schemes.
+    if (this.agentId && !agentUrlAllowed(url)) url = 'about:blank';
     const tab: Tab = {
       id: randomUUID(),
       view: null,
@@ -499,6 +673,8 @@ export class BrowserWindowController {
       lastActive: Date.now(),
       thumbnail: null,
       zoom: 1,
+      htmlFullscreen: false,
+      pointerLock: false,
     };
     const afterIndex = opts.after ? this.tabs.findIndex((t) => t.id === opts.after) : -1;
     if (afterIndex >= 0) this.tabs.splice(afterIndex + 1, 0, tab);
@@ -517,6 +693,8 @@ export class BrowserWindowController {
   }
 
   activate(id: string): void {
+    const popup = this.popups.get(id);
+    if (popup) return popup.focus();
     const tab = this.find(id);
     if (!tab) return;
     const previous = this.active();
@@ -529,6 +707,9 @@ export class BrowserWindowController {
     tab.lastActive = Date.now();
     this.win.contentView.addChildView(tab.view!);
     if (this.overlay) this.win.contentView.addChildView(this.ui);
+    // The notice belongs to the page that was on screen; on any page it stays above the page.
+    if (previous !== tab) this.fullscreenHint.hide();
+    else this.fullscreenHint.raise();
     this.layout();
     if (tab.url === NEWTAB_URL) this.focusAddress();
     else tab.view!.webContents.focus();
@@ -536,6 +717,8 @@ export class BrowserWindowController {
   }
 
   closeTab(id: string): void {
+    const popup = this.popups.get(id);
+    if (popup) return popup.close();
     const index = this.tabs.findIndex((t) => t.id === id);
     if (index < 0) return;
     const [tab] = this.tabs.splice(index, 1);
@@ -631,10 +814,14 @@ export class BrowserWindowController {
   async handle(command: UiCommand): Promise<unknown> {
     const wc = this.activeWebContents();
     switch (command.type) {
-      case 'ready':
+      case 'ready': {
         this.uiReady = true;
         this.send({ type: 'state', state: this.state() });
+        // A vault that was reset or is not protected is said once, in a window of the profile.
+        const notice = this.isPrivate ? null : this.ctx.takeVaultNotice();
+        if (notice) this.send({ type: 'toast', message: notice });
         return this.state();
+      }
       case 'set-content-bounds':
         return this.setContentBounds(command.bounds, command.radius);
       case 'overlay':
@@ -855,6 +1042,8 @@ export class BrowserWindowController {
     if (input.type !== 'keyDown') return false;
     const mod = process.platform === 'darwin' ? input.meta : input.control;
     const key = input.key.toLowerCase();
+    // The window of an agent session only has the shortcuts that act on its own tabs.
+    if (this.agentId !== null && !agentShortcutAllowed({ key, mod, shift: input.shift, alt: input.alt })) return false;
     const wc = this.activeWebContents();
     const run = (fn: () => unknown): boolean => {
       fn();
@@ -969,20 +1158,33 @@ export class BrowserWindowController {
 
   // ---------------------------------------------------------------- menus
 
-  private pageContextMenu(wc: WebContents, params: Electron.ContextMenuParams): void {
+  private pageContextMenu(wc: WebContents, params: Electron.ContextMenuParams, win: BaseWindow = this.win): void {
     const items: MenuItemConstructorOptions[] = [];
+    // Addresses in the menu come from the page: they open under the same rules as `window.open`.
+    const fromInternal = isInternalAddress(wc.isDestroyed() ? '' : wc.getURL());
+    const mayOpen = (url: string): boolean => (this.agentId ? agentUrlAllowed(url) : pageOpenUrlAllowed(url) || (fromInternal && isInternalAddress(url)));
     if (params.linkURL) {
-      items.push(
-        { label: 'Open Link in New Tab', click: () => this.addTab(params.linkURL, { background: true }) },
-        { label: 'Open Link in New Window', click: () => this.ctx.openWindow({ urls: [params.linkURL] }) },
-        { label: 'Open Link in Private Window', click: () => this.ctx.openWindow({ urls: [params.linkURL], isPrivate: true }) },
-        { label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) },
-        { type: 'separator' },
-      );
+      const openable = mayOpen(params.linkURL);
+      items.push({ label: 'Open Link in New Tab', enabled: openable, click: () => this.addTab(params.linkURL, { background: true }) });
+      // An agent session has one window; a link of a private window stays in its private session.
+      const storage = newWindowStorage({ agent: this.agentId !== null, isPrivate: this.isPrivate });
+      if (storage === 'same-private-session') {
+        items.push({
+          label: 'Open Link in New Private Window',
+          enabled: openable,
+          click: () => this.ctx.openWindow({ urls: [params.linkURL], isPrivate: true, privateSession: this.session }),
+        });
+      } else if (storage === 'profile') {
+        items.push(
+          { label: 'Open Link in New Window', enabled: openable, click: () => this.ctx.openWindow({ urls: [params.linkURL] }) },
+          { label: 'Open Link in Private Window', enabled: openable, click: () => this.ctx.openWindow({ urls: [params.linkURL], isPrivate: true }) },
+        );
+      }
+      items.push({ label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) }, { type: 'separator' });
     }
     if (params.mediaType === 'image') {
       items.push(
-        { label: 'Open Image in New Tab', click: () => this.addTab(params.srcURL, { background: true }) },
+        { label: 'Open Image in New Tab', enabled: mayOpen(params.srcURL) || PLAIN_IMAGE_DATA.test(params.srcURL), click: () => this.addTab(params.srcURL, { background: true }) },
         { label: 'Save Image As…', click: () => wc.downloadURL(params.srcURL) },
         { label: 'Copy Image', click: () => wc.copyImageAt(params.x, params.y) },
         { type: 'separator' },
@@ -1008,7 +1210,7 @@ export class BrowserWindowController {
       );
     }
     items.push({ type: 'separator' }, { label: 'Inspect', click: () => wc.inspectElement(params.x, params.y) });
-    Menu.buildFromTemplate(items).popup({ window: this.win });
+    Menu.buildFromTemplate(items).popup({ window: win });
   }
 
   private tabContextMenu(id: string): void {
@@ -1037,7 +1239,18 @@ export class BrowserWindowController {
           ...(groupItems.length ? [{ type: 'separator' as const }, ...groupItems] : []),
         ],
       },
-      { label: 'Move to New Window', enabled: this.tabs.length > 1, click: () => { const url = tab.url; this.closeTab(id); this.ctx.openWindow({ urls: [url], isPrivate: this.isPrivate }); } },
+      {
+        label: 'Move to New Window',
+        // The tab keeps its storage: a private tab stays in its private session, and a tab of an agent session stays in its window.
+        enabled: this.tabs.length > 1 && newWindowStorage({ agent: this.agentId !== null, isPrivate: this.isPrivate }) !== 'none',
+        click: () => {
+          const url = tab.url;
+          const storage = newWindowStorage({ agent: this.agentId !== null, isPrivate: this.isPrivate });
+          if (storage === 'none') return;
+          this.closeTab(id);
+          this.ctx.openWindow(storage === 'same-private-session' ? { urls: [url], isPrivate: true, privateSession: this.session } : { urls: [url] });
+        },
+      },
       { type: 'separator' },
       { label: 'Close Tab', click: () => this.closeTab(id) },
       { label: 'Close Other Tabs', enabled: this.tabs.length > 1, click: () => this.handle({ type: 'tab-close-others', id }) },
@@ -1083,6 +1296,14 @@ export class BrowserWindowController {
   }
 
   openExternal(url: string): void {
+    let protocol = '';
+    try {
+      protocol = new URL(url).protocol;
+    } catch {
+      return;
+    }
+    // Only addresses the system hands to a browser or a mail program.
+    if (protocol !== 'https:' && protocol !== 'http:' && protocol !== 'mailto:') return;
     void shell.openExternal(url);
   }
 }

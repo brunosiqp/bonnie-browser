@@ -50,7 +50,7 @@ export interface TabState {
   audible: boolean;
   suspended: boolean;
   groupId: string | null;
-  security: 'secure' | 'insecure' | 'internal' | 'local';
+  security: 'secure' | 'insecure' | 'internal' | 'local' | 'neutral';
   zoom: number;
   bookmarked: boolean;
 }

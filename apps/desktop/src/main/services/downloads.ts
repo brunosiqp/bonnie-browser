@@ -1,9 +1,12 @@
 import type { BrowserStore } from '@bonnie/browser-core';
 import { app, shell, type DownloadItem, type Session } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { extname, join, parse } from 'node:path';
+import { isExecutableFileName } from '../../shared/download-types';
+import type { OriginMark } from '../../shared/origin-mark';
 import type { DownloadEntry } from '../../shared/page-api';
+import { writeOriginMark } from './origin-mark';
 
 const STATE_TO_PAGE: Record<string, DownloadEntry['state']> = {
   'in-progress': 'progressing',
@@ -21,12 +24,43 @@ function uniquePath(dir: string, filename: string): string {
   return candidate;
 }
 
+/** Progress of one download, for whoever owns the session it runs in. */
+export interface DownloadProgress {
+  id: string;
+  url: string;
+  /** Name of the file as saved. */
+  filename: string;
+  totalBytes: number;
+  receivedBytes: number;
+  state: 'started' | 'in-progress' | 'completed' | 'cancelled';
+  /** Set on completion when the file could not be marked as coming from the internet. */
+  warning?: string;
+}
+
+/** How the downloads of one session are handled. */
+export interface DownloadPolicy {
+  /**
+   * Whether downloads are listed in the downloads history of the profile. False for private
+   * windows and agent sessions: the file is saved, the history never learns of it.
+   */
+  record: boolean;
+  /** Where files are saved. Defaults to the downloads folder of the person. */
+  directory?: () => string;
+  /** Receives progress, for sessions that report their downloads elsewhere. */
+  observe?: (progress: DownloadProgress) => void;
+}
+
 export class DownloadManager {
   private readonly active = new Map<string, DownloadItem>();
+  /** Downloads of this run whose origin mark could not be written, by id. */
+  private readonly warnings = new Map<string, string>();
 
   constructor(
     private readonly store: BrowserStore,
-    private readonly notify: (filename: string, done: boolean) => void,
+    private readonly notify: (filename: string, done: boolean, recorded: boolean, warning: string | null) => void,
+    private readonly log: (message: string) => void = () => {},
+    /** Writes the origin mark of a file; does nothing on systems without one. Replaced in tests. */
+    private readonly markFile: (path: string, mark: OriginMark) => unknown = (path, mark) => writeOriginMark(path, mark),
   ) {
     // Anything still marked as running belongs to a previous process.
     for (const record of this.store.downloads.list({ state: 'in-progress' })) {
@@ -34,17 +68,27 @@ export class DownloadManager {
     }
   }
 
-  attach(session: Session): void {
-    session.on('will-download', (_event, item) => {
+  attach(session: Session, policy: DownloadPolicy = { record: true }): void {
+    session.on('will-download', (_event, item, contents) => {
       const id = randomUUID();
-      const path = uniquePath(app.getPath('downloads'), item.getFilename());
+      let pageUrl: string | null = null;
+      try {
+        pageUrl = contents && !contents.isDestroyed() ? contents.getURL() : null;
+      } catch {
+        /* the page is gone; the download carries on without a referrer */
+      }
+      const directory = policy.directory?.() ?? app.getPath('downloads');
+      mkdirSync(directory, { recursive: true });
+      const path = uniquePath(directory, item.getFilename());
+      const filename = parse(path).base;
       item.setSavePath(path);
-      this.active.set(id, item);
+      if (policy.record) this.active.set(id, item);
       const write = (state: 'in-progress' | 'paused' | 'completed' | 'cancelled' | 'interrupted'): void => {
+        if (!policy.record) return;
         this.store.downloads.upsert({
           id,
           url: item.getURL(),
-          filename: parse(path).base,
+          filename,
           path,
           mime: item.getMimeType(),
           totalBytes: item.getTotalBytes(),
@@ -52,25 +96,64 @@ export class DownloadManager {
           state,
         });
       };
+      let warning: string | null = null;
+      const report = (state: DownloadProgress['state']): void => {
+        policy.observe?.({
+          id,
+          url: item.getURL(),
+          filename,
+          totalBytes: item.getTotalBytes(),
+          receivedBytes: item.getReceivedBytes(),
+          state,
+          ...(warning ? { warning } : {}),
+        });
+      };
       write('in-progress');
-      this.notify(parse(path).base, false);
+      report('started');
+      this.notify(filename, false, policy.record, null);
       let last = 0;
       item.on('updated', (_e, state) => {
         if (Date.now() - last < 400) return;
         last = Date.now();
         write(state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'in-progress');
-        this.notify(parse(path).base, false);
+        report('in-progress');
+        this.notify(filename, false, policy.record, null);
       });
       item.once('done', (_e, state) => {
         this.active.delete(id);
+        // The one place a download completes: the file is marked as coming from the internet
+        // before anyone is told it is ready.
+        if (state === 'completed') warning = this.mark(id, path, item, pageUrl, policy.record);
         write(state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted');
-        this.notify(parse(path).base, state === 'completed');
+        report(state === 'completed' ? 'completed' : 'cancelled');
+        this.notify(filename, state === 'completed', policy.record, warning);
       });
     });
   }
 
+  /**
+   * Marks a finished download as coming from the internet. A failure leaves the file in place;
+   * it is logged and returned as the warning shown with the download.
+   */
+  private mark(id: string, path: string, item: DownloadItem, pageUrl: string | null, recorded: boolean): string | null {
+    try {
+      const chain = item.getURLChain();
+      // A download that stays out of the history (private window, agent session) leaves no
+      // address on the file either: it is marked as coming from the internet, nothing more.
+      this.markFile(path, recorded ? { url: chain[chain.length - 1] ?? item.getURL(), referrer: pageUrl } : { url: null, referrer: null });
+      return null;
+    } catch (error) {
+      // The log names neither the file nor the site of a download that is not in the history.
+      this.log(`download ${recorded ? id : '(not recorded)'}: the internet origin mark could not be written: ${error instanceof Error ? error.message : String(error)}`);
+      const warning = 'This file could not be marked as downloaded from the internet. Windows will not warn before opening it.';
+      if (recorded) this.warnings.set(id, warning);
+      return warning;
+    }
+  }
+
   list(): DownloadEntry[] {
     return this.store.downloads.list({ limit: 200 }).map((record) => ({
+      ...(this.warnings.has(record.id) ? { warning: this.warnings.get(record.id)! } : {}),
       id: record.id,
       url: record.url,
       filename: record.filename,
@@ -86,9 +169,19 @@ export class DownloadManager {
     this.active.get(id)?.cancel();
   }
 
-  async open(id: string): Promise<void> {
+  /**
+   * Opens a finished download with its default application. A file that would run when opened
+   * is not started from here: its folder is shown and the person decides. Returns what was done.
+   */
+  async open(id: string): Promise<'opened' | 'shown' | 'missing'> {
     const record = this.store.downloads.get(id);
-    if (record && existsSync(record.path)) await shell.openPath(record.path);
+    if (!record || !existsSync(record.path)) return 'missing';
+    if (isExecutableFileName(record.path)) {
+      shell.showItemInFolder(record.path);
+      return 'shown';
+    }
+    await shell.openPath(record.path);
+    return 'opened';
   }
 
   show(id: string): void {
@@ -97,6 +190,7 @@ export class DownloadManager {
   }
 
   remove(id: string): void {
+    this.warnings.delete(id);
     this.active.get(id)?.cancel();
     this.store.downloads.remove(id);
   }

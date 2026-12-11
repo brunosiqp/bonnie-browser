@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type JSX, type ReactNode } from 'react';
 import type { AppInfo, BookmarkNode, DownloadEntry, HistoryEntry, PasswordEntry } from '../../../shared/page-api';
+import { errorPageParams } from '../../../shared/error-page';
 import type { UiSettings } from '../../../shared/types';
 import { Icon, type IconName } from '../icons';
 import { call, formatBytes, hostOf, subscribe, tileColor } from './api';
@@ -186,6 +187,7 @@ export function DownloadsPage(): JSX.Element {
                     ? `${formatBytes(item.receivedBytes)} of ${formatBytes(item.totalBytes)} · ${progress}%`
                     : `${item.state === 'completed' ? formatBytes(item.totalBytes || item.receivedBytes) : item.state} · ${hostOf(item.url)}`}
                 </small>
+                {item.warning && <small className="note-warn download-warning">{item.warning}</small>}
                 {item.state === 'progressing' && (
                   <span className="progress">
                     <span style={{ width: `${progress}%` }} />
@@ -224,6 +226,7 @@ export function PasswordsPage(): JSX.Element {
   const [items, reload] = useData<PasswordEntry[]>('passwords.list');
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
+  const [vaultStatus] = useData<string | null>('passwords.vaultStatus');
   return (
     <Page
       title="Passwords"
@@ -245,6 +248,11 @@ export function PasswordsPage(): JSX.Element {
         Passwords are encrypted on this device with a key protected by your Windows account. To bring passwords from another browser, export
         them to a CSV file there and import the file here.
       </p>
+      {vaultStatus && (
+        <p className="note note-warn" id="vault-status" role="status">
+          {vaultStatus}
+        </p>
+      )}
       {message && <p className="note note-good">{message}</p>}
       {items && items.length === 0 && <Empty icon="key" text="Saved passwords will appear here." />}
       <ul className="list">
@@ -284,7 +292,7 @@ interface SettingsData {
   suspendTabs: boolean;
   info: AppInfo;
   importSources: { id: string; browser: string; profile: string }[];
-  update: { state: string; version?: string };
+  update: { state: string; version?: string; message?: string; downloadUrl?: string };
 }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }): JSX.Element {
@@ -391,12 +399,25 @@ export function SettingsPage(): JSX.Element | null {
             ))}
           </select>
         </Row>
-        <Row label="Updates" hint={`Version ${data.info.version}${data.update.state !== 'idle' ? ` · ${data.update.state}` : ''}`}>
+        <Row
+          label="Updates"
+          hint={`Version ${data.info.version}${data.update.state !== 'idle' ? ` · ${data.update.state}` : ''}${data.update.version && data.update.state !== 'up-to-date' ? ` · ${data.update.version}` : ''}`}
+        >
+          {data.update.downloadUrl && (
+            <button className="button" onClick={() => void call('app.openUpdateDownload')}>
+              Download {data.update.version}
+            </button>
+          )}
+          {data.update.state === 'ready' && (
+            <button className="button" onClick={() => void call('app.installUpdate')}>
+              Restart to Update
+            </button>
+          )}
           <button className="button button-quiet" onClick={() => void call<string>('app.checkForUpdates').then(setStatus)}>
             Check for Updates
           </button>
         </Row>
-        {status && <p className="note">{status}</p>}
+        {(status || data.update.message) && <p className="note">{status || data.update.message}</p>}
       </section>
 
       <ProfilesCard />
@@ -504,9 +525,9 @@ export function SettingsPage(): JSX.Element | null {
 
 export function AboutPage(): JSX.Element {
   const params = new URLSearchParams(location.search);
-  const error = params.get('error');
-  const failedUrl = params.get('url');
-  const insecure = params.get('insecure');
+  // The parameters are shown as text only, and the only link ever built from them is the
+  // original web address; anything else in `url` or `insecure` is dropped.
+  const { error, failedUrl, insecure } = errorPageParams(params);
   const [info] = useData<AppInfo>('app.info');
   if (insecure) {
     return (
@@ -537,10 +558,10 @@ export function AboutPage(): JSX.Element {
         </span>
         <h1>Bonnie can’t open the page</h1>
         <p className="lead">
-          {failedUrl ? <strong>{hostOf(failedUrl)}</strong> : 'The page'} could not be loaded ({error.replace(/^ERR_/, '').replace(/_/g, ' ').toLowerCase()}).
+          {failedUrl ? <strong>{hostOf(failedUrl)}</strong> : 'The page'} could not be loaded ({error}).
         </p>
         {failedUrl && (
-          <a className="button" href={failedUrl}>
+          <a className="button" id="retry" href={failedUrl} rel="noreferrer">
             Try Again
           </a>
         )}

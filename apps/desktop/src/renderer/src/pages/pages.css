@@ -76,6 +76,10 @@ h2 {
   color: #2f9e5a;
 }
 
+.note-warn {
+  color: #c2410c;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
