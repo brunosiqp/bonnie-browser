@@ -12,6 +12,8 @@ import {
 } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { hostOs } from './os';
+import { getLocale } from '../shared/i18n';
 import {
   POPUP_BAR_HEIGHT,
   POPUP_DEFAULT_HEIGHT,
@@ -161,6 +163,7 @@ export class PopupWindow {
       ...popupDisplay(url, mainFrameOrigin(this.contents), this.failure?.code ?? null),
       loading: this.loading,
       theme: this.host.theme(),
+      locale: getLocale(),
     };
   }
 
@@ -283,7 +286,7 @@ export class PopupWindow {
     });
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
-      const mod = process.platform === 'darwin' ? input.meta : input.control;
+      const mod = hostOs.shortcutModifier.isPrimaryDown(input);
       const key = input.key.toLowerCase();
       if (key === 'escape' && (this.htmlFullscreen || (this.win.isFullScreen() && !input.alt))) {
         // Esc always leaves full screen; the page never sees the key.

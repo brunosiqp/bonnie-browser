@@ -1,0 +1,53 @@
+import type { Catalog } from '../message';
+
+/** The Settings page. */
+export const settings = {
+  'settings.title': 'Settings',
+
+  'settings.general': 'General',
+  'settings.defaultBrowser': 'Default browser',
+  'settings.defaultBrowser.yes': 'Bonnie is your default browser.',
+  'settings.defaultBrowser.no': 'Bonnie is not your default browser.',
+  'settings.defaultBrowser.make': 'Make Default…',
+  'settings.searchEngine': 'Search engine',
+  'settings.language': 'Language',
+  'settings.language.hint': 'Bonnie changes language at once. Texts drawn by Chromium itself, such as spelling suggestions and the file dialogs of pages, change after a restart.',
+  'settings.language.system': 'Same as the system',
+  'settings.language.enUS': 'English',
+  'settings.language.ptBR': 'Português (Brasil)',
+
+  'settings.appearance': 'Appearance',
+  'settings.theme': 'Theme',
+  'settings.theme.system': 'System',
+  'settings.theme.light': 'Light',
+  'settings.theme.dark': 'Dark',
+  'settings.accent': 'Accent colour',
+  'settings.accent.swatch': 'Accent {color}',
+  'settings.tabLayout': 'Tab layout',
+  'settings.tabLayout.hint': 'Compact puts tabs and the address field on one line.',
+  'settings.tabLayout.compact': 'Compact',
+  'settings.tabLayout.separate': 'Separate',
+  'settings.windowControls': 'Window controls',
+  'settings.windowControls.mac': 'Left, round',
+  'settings.windowControls.windows': 'Right, Windows',
+
+  'settings.privacy': 'Privacy and security',
+  'settings.blocking': 'Block ads and trackers',
+  'settings.blocking.hint': 'Uses community filter lists downloaded to this device.',
+  'settings.httpsFirst': 'HTTPS-first',
+  'settings.httpsFirst.hint': 'Try the secure version of a site first and warn before loading an insecure one.',
+  'settings.suspendTabs': 'Suspend inactive tabs',
+  'settings.suspendTabs.hint': 'Frees memory from tabs you have not used for 30 minutes.',
+  'settings.browsingData': 'Browsing data',
+  'settings.clearData': 'Clear Browsing Data…',
+  'settings.clearData.confirm': 'Clear history, cookies and cached files for this profile?',
+  'settings.clearData.done': 'Browsing data cleared.',
+
+  'settings.import': 'Import',
+  'settings.import.note': 'Bookmarks and history are read from a copy of the other browser’s profile. Passwords are imported from a CSV file you export yourself.',
+  'settings.import.none': 'No Chrome or Edge profiles were found on this device.',
+  'settings.import.run': 'Import Bookmarks and History',
+  'settings.import.done': 'Imported {bookmarks} bookmarks and {history} history entries from {browser}.',
+  'settings.import.passwords': 'Passwords (CSV)',
+  'settings.import.openPasswords': 'Open Passwords',
+} as const satisfies Catalog;

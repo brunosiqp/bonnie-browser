@@ -1,27 +1,14 @@
-import { StrictMode, type JSX } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { DEFAULT_LOCALE, isLocale, setLocale } from '../../../shared/i18n';
 import '../theme.css';
 import './pages.css';
-import { DashboardPage } from './Dashboard';
-import { NewTab } from './NewTab';
-import { AboutPage, BookmarksPage, DiagnosticsPage, DownloadsPage, ExtensionsPage, HistoryPage, PasswordsPage, SettingsPage } from './Pages';
 import { call, subscribe } from './api';
+import { Router } from './router';
 
-const routes: Record<string, { title: string; view: () => JSX.Element | null }> = {
-  newtab: { title: 'Start Page', view: NewTab },
-  history: { title: 'History', view: HistoryPage },
-  bookmarks: { title: 'Bookmarks', view: BookmarksPage },
-  downloads: { title: 'Downloads', view: DownloadsPage },
-  passwords: { title: 'Passwords', view: PasswordsPage },
-  settings: { title: 'Settings', view: SettingsPage },
-  extensions: { title: 'Extensions', view: ExtensionsPage },
-  dashboard: { title: 'Agent Platform', view: DashboardPage },
-  diagnostics: { title: 'Diagnostics', view: DiagnosticsPage },
-  about: { title: 'About Bonnie', view: AboutPage },
-};
-
-const route = routes[location.hostname] ?? routes['about']!;
-document.title = route.title;
+// Known before the first text is drawn: the preload script asked the main process for it.
+const initialLocale: unknown = window.bonniePage?.locale;
+setLocale(isLocale(initialLocale) ? initialLocale : DEFAULT_LOCALE);
 
 interface Appearance {
   theme: 'light' | 'dark';
@@ -39,9 +26,8 @@ subscribe((event) => {
   if (event.type === 'appearance') applyAppearance(event as unknown as Appearance);
 });
 
-const View = route.view;
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <View />
+    <Router />
   </StrictMode>,
 );

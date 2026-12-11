@@ -1,4 +1,5 @@
 /** Types shared between the main process, the preload scripts and the renderers. */
+import type { LanguageSetting, Locale } from './i18n/locale';
 
 export type ThemeMode = 'light' | 'dark';
 export type ToolbarLayout = 'compact' | 'separate';
@@ -13,6 +14,8 @@ export interface UiSettings {
   sidebarPanel: SidebarPanel;
   showBookmarksBar: boolean;
   searchEngine: string;
+  /** Interface language: the one of the system, or one chosen in Settings. */
+  language: LanguageSetting;
 }
 
 export type SidebarPanel = 'tabs' | 'bookmarks' | 'reading-list' | 'history' | 'agent';
@@ -26,6 +29,7 @@ export const defaultUiSettings: UiSettings = {
   sidebarPanel: 'tabs',
   showBookmarksBar: false,
   searchEngine: 'duckduckgo',
+  language: 'system',
 };
 
 export interface TabGroup {
@@ -70,6 +74,8 @@ export interface WindowState {
   settings: UiSettings;
   closedTabs: number;
   profile: { id: string; name: string };
+  /** The interface language in effect. */
+  locale: Locale;
 }
 
 export interface Rect {
@@ -121,6 +127,7 @@ export type UiCommand =
   | { type: 'print' }
   | { type: 'tab-context-menu'; id: string }
   | { type: 'app-menu'; x: number; y: number }
+  | { type: 'app-menu-model' }
   | { type: 'thumbnails' }
   | { type: 'open-internal'; page: InternalPage }
   | { type: 'sidebar-data'; panel: SidebarPanel }
@@ -166,6 +173,8 @@ export type UiEvent =
 export interface BonnieUiApi {
   cmd<T = unknown>(command: UiCommand): Promise<T>;
   onEvent(listener: (event: UiEvent) => void): () => void;
+  /** The interface language when the chrome was loaded; later changes arrive with the window state. */
+  locale: Locale;
 }
 
 export const INTERNAL_SCHEME = 'bonnie';

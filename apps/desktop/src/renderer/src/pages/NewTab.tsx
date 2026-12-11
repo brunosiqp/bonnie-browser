@@ -1,5 +1,7 @@
 import { useEffect, useState, type JSX } from 'react';
+import { formatNumber, t, type MessageKey } from '../../../shared/i18n';
 import type { SiteLink, StartPageData, StartPageSections, Wallpaper } from '../../../shared/page-api';
+import { tRich } from '../i18n';
 import { Icon } from '../icons';
 import { call, hostOf, subscribe, tileColor } from './api';
 
@@ -9,19 +11,19 @@ function tileKey(link: { url: string; title?: string }): string {
   return /^(localhost|[\d.]+|\[.*\])(:\d+)?$/.test(host) && link.title ? link.title : host;
 }
 
-const WALLPAPERS: { id: Wallpaper; label: string }[] = [
-  { id: 'none', label: 'None' },
-  { id: 'aurora', label: 'Aurora' },
-  { id: 'dune', label: 'Dune' },
-  { id: 'tide', label: 'Tide' },
-  { id: 'ember', label: 'Ember' },
+const WALLPAPERS: { id: Wallpaper; label: MessageKey }[] = [
+  { id: 'none', label: 'newtab.wallpaper.none' },
+  { id: 'aurora', label: 'newtab.wallpaper.aurora' },
+  { id: 'dune', label: 'newtab.wallpaper.dune' },
+  { id: 'tide', label: 'newtab.wallpaper.tide' },
+  { id: 'ember', label: 'newtab.wallpaper.ember' },
 ];
 
-const SECTION_LABELS: Record<keyof StartPageSections, string> = {
-  favorites: 'Favorites',
-  frequent: 'Frequently Visited',
-  privacy: 'Privacy Report',
-  readingList: 'Reading List',
+const SECTION_LABELS: Record<keyof StartPageSections, MessageKey> = {
+  favorites: 'newtab.favorites',
+  frequent: 'newtab.frequent',
+  privacy: 'newtab.privacy',
+  readingList: 'newtab.readingList',
 };
 
 function Tile({ link }: { link: SiteLink }): JSX.Element {
@@ -64,14 +66,14 @@ export function NewTab(): JSX.Element | null {
         <section className="start-card start-private">
           <Icon name="moon" size={18} />
           <div>
-            <h2>Private Browsing</h2>
-            <p>History, cookies and site data from this window are discarded when you close it. Downloads and bookmarks are kept.</p>
+            <h2>{t('newtab.private.heading')}</h2>
+            <p>{t('newtab.private.text')}</p>
           </div>
         </section>
       )}
       {sections.favorites && data.favorites.length > 0 && (
         <section>
-          <h2 className="start-heading">Favorites</h2>
+          <h2 className="start-heading">{t('newtab.favorites')}</h2>
           <div className="tiles">
             {data.favorites.slice(0, 12).map((link) => (
               <Tile key={link.url} link={link} />
@@ -81,7 +83,7 @@ export function NewTab(): JSX.Element | null {
       )}
       {sections.frequent && data.frequent.length > 0 && (
         <section>
-          <h2 className="start-heading">Frequently Visited</h2>
+          <h2 className="start-heading">{t('newtab.frequent')}</h2>
           <div className="tiles">
             {data.frequent.slice(0, 12).map((link) => (
               <Tile key={link.url} link={link} />
@@ -91,27 +93,42 @@ export function NewTab(): JSX.Element | null {
       )}
       {sections.privacy && (
         <section>
-          <h2 className="start-heading">Privacy Report</h2>
+          <h2 className="start-heading">{t('newtab.privacy')}</h2>
           <div className="start-card privacy">
             <span className="privacy-shield">
               <Icon name="shield" size={20} />
             </span>
             {data.privacy.enabled ? (
               <p>
-                In the last {data.privacy.days} days, Bonnie prevented <strong>{data.privacy.blocked.toLocaleString()}</strong>{' '}
-                {data.privacy.blocked === 1 ? 'tracker' : 'trackers'} from profiling you across <strong>{data.privacy.sites}</strong>{' '}
-                {data.privacy.sites === 1 ? 'site' : 'sites'}.
-                {data.privacy.top[0] && <span className="privacy-top"> Most contacted: {data.privacy.top.slice(0, 3).map((t) => t.domain).join(', ')}.</span>}
+                {tRich(
+                  'newtab.privacy.summary',
+                  {
+                    trackers: tRich('newtab.privacy.trackers', { number: <strong>{formatNumber(data.privacy.blocked)}</strong> }, { count: data.privacy.blocked }),
+                    sites: tRich('newtab.privacy.sites', { number: <strong>{formatNumber(data.privacy.sites)}</strong> }, { count: data.privacy.sites }),
+                  },
+                  { days: data.privacy.days },
+                )}
+                {data.privacy.top[0] && (
+                  <span className="privacy-top">
+                    {' '}
+                    {tRich('newtab.privacy.top', {
+                      domains: data.privacy.top
+                        .slice(0, 3)
+                        .map((entry) => entry.domain)
+                        .join(', '),
+                    })}
+                  </span>
+                )}
               </p>
             ) : (
-              <p>Tracker blocking is turned off. Turn it on in Settings to see what gets blocked.</p>
+              <p>{t('newtab.privacy.off')}</p>
             )}
           </div>
         </section>
       )}
       {sections.readingList && data.readingList.length > 0 && (
         <section>
-          <h2 className="start-heading">Reading List</h2>
+          <h2 className="start-heading">{t('newtab.readingList')}</h2>
           <div className="reading">
             {data.readingList.slice(0, 6).map((item) => (
               <a key={item.id} className={`start-card reading-item${item.read ? ' is-read' : ''}`} href={item.url}>
@@ -130,37 +147,37 @@ export function NewTab(): JSX.Element | null {
       {!data.isPrivate && data.favorites.length === 0 && data.frequent.length === 0 && (
         <section className="start-empty">
           <img src="./icon.svg" alt="" width={72} height={72} />
-          <h1>Welcome to Bonnie</h1>
-          <p>Sites you bookmark and visit often will appear here.</p>
+          <h1>{t('newtab.welcome')}</h1>
+          <p>{t('newtab.welcome.text')}</p>
           <div className="start-actions">
             <a className="button" href="bonnie://settings/#import">
-              Import from another browser
+              {t('newtab.welcome.import')}
             </a>
             <a className="button button-quiet" href="bonnie://settings/#default">
-              Make Bonnie your default
+              {t('newtab.welcome.default')}
             </a>
           </div>
         </section>
       )}
-      <button className="customize-toggle" title="Customize start page" aria-label="Customize start page" onClick={() => setCustomizing((v) => !v)}>
+      <button className="customize-toggle" title={t('newtab.customize')} aria-label={t('newtab.customize')} onClick={() => setCustomizing((v) => !v)}>
         <Icon name="settings" />
       </button>
       {customizing && (
-        <div className="customize start-card" role="dialog" aria-label="Customize start page">
+        <div className="customize start-card" role="dialog" aria-label={t('newtab.customize')}>
           {(Object.keys(SECTION_LABELS) as (keyof StartPageSections)[]).map((key) => (
             <label key={key} className="check">
               <input type="checkbox" checked={sections[key]} onChange={(e) => update({ sections: { [key]: e.target.checked } })} />
-              {SECTION_LABELS[key]}
+              {t(SECTION_LABELS[key])}
             </label>
           ))}
-          <div className="customize-label">Background</div>
+          <div className="customize-label">{t('newtab.background')}</div>
           <div className="wallpapers">
             {WALLPAPERS.map((w) => (
               <button
                 key={w.id}
                 className={`wallpaper-swatch wallpaper-${w.id}${data.wallpaper === w.id ? ' is-selected' : ''}`}
-                title={w.label}
-                aria-label={`${w.label} background`}
+                title={t(w.label)}
+                aria-label={t('newtab.background.named', { name: t(w.label) })}
                 onClick={() => update({ wallpaper: w.id })}
               />
             ))}

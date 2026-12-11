@@ -60,8 +60,18 @@ export const VK_ESCAPE = 0x1b;
 export async function launchApp({ userData, args = [], env = {} } = {}) {
   const port = 9700 + Math.floor(Math.random() * 250);
   const child = spawn(require('electron'), [desktopDir, `--remote-debugging-port=${port}`, ...args], {
-    // Downloads of a test run never land in the folder of the person.
-    env: { ...process.env, BONNIE_USER_DATA: userData, BONNIE_DOWNLOADS_DIR: join(userData, 'test-downloads'), BONNIE_OFFLINE: '1', BONNIE_FORCE_THEME: 'light', ...env },
+    // Downloads of a test run never land in the folder of the person. The interface is in
+    // English whatever the language of the machine, so tests may match its texts; a test of
+    // the translations passes its own BONNIE_LANG (empty to follow the setting).
+    env: {
+      ...process.env,
+      BONNIE_USER_DATA: userData,
+      BONNIE_DOWNLOADS_DIR: join(userData, 'test-downloads'),
+      BONNIE_OFFLINE: '1',
+      BONNIE_FORCE_THEME: 'light',
+      BONNIE_LANG: 'en-US',
+      ...env,
+    },
     stdio: 'ignore',
   });
   const exited = new Promise((r) => child.once('exit', r));

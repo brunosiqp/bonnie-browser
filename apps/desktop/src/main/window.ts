@@ -3,21 +3,17 @@ import {
   Menu,
   WebContentsView,
   app,
-  clipboard,
-  dialog,
   nativeTheme,
   shell,
   type BrowserWindowConstructorOptions,
   type HandlerDetails,
   type Input,
-  type MenuItemConstructorOptions,
   type Session,
   type WebContents,
   type WebPreferences,
   type WindowOpenHandlerResponse,
 } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   NEWTAB_URL,
@@ -31,8 +27,9 @@ import {
   type UiEvent,
   type WindowState,
 } from '../shared/types';
-import { newWindowStorage } from '../shared/link-windows';
+import { getLocale, t } from '../shared/i18n';
 import { OpenLimiter, blockedPopupsMessage } from '../shared/open-limiter';
+import { matchShortcut, type ShortcutId } from '../shared/shortcut-table';
 import { agentShortcutAllowed } from '../shared/shortcuts';
 import { formatOrigin, originParts, pageSecurity, parsePopupFeatures } from '../shared/popup';
 import { agentUrlAllowed, isInternalAddress, pageOpenUrlAllowed } from '../shared/urls';
@@ -41,12 +38,13 @@ import { FullscreenHint, exitHtmlFullscreen, releasePointerLock } from './fullsc
 import { resolveInput } from './input';
 import { internalUrl, isInternalUrl } from './internal';
 import type { AppContext } from './context';
+import { withValidLanguage } from './locale';
+import { hostOs } from './os';
 import { guardInternalNavigation, mainFrameOrigin } from './page-guards';
 import { PopupWindow } from './popup-window';
+import { onTestProfile } from './profile-location';
 import type { DownloadPolicy } from './services/downloads';
-
-/** Image formats that cannot carry script, the only `data:` addresses opened from a page menu. */
-const PLAIN_IMAGE_DATA = /^data:image\/(png|jpeg|gif|webp|avif|bmp)[;,]/i;
+import { appMenuTemplate, menuModel, pageMenuTemplate, shareMenuTemplate, tabMenuTemplate, type WindowMenuHost } from './window-menus';
 
 interface Tab {
   id: string;
@@ -305,6 +303,7 @@ export class BrowserWindowController {
       settings: this.ctx.settings(),
       closedTabs: this.closed.length,
       profile: this.ctx.profile(),
+      locale: getLocale(),
     };
   }
 
@@ -399,9 +398,11 @@ export class BrowserWindowController {
   }
 
   sendToInternalPages(event: { type: string; [key: string]: unknown }): void {
+    // The appearance of the pages includes their language: a change of it reaches them with the theme.
+    const payload = event.type === 'appearance' ? { ...event, locale: getLocale() } : event;
     for (const tab of this.tabs) {
       const wc = tab.view?.webContents;
-      if (wc && !wc.isDestroyed() && isInternalUrl(wc.getURL())) wc.send('bonnie:page-event', event);
+      if (wc && !wc.isDestroyed() && isInternalUrl(wc.getURL())) wc.send('bonnie:page-event', payload);
     }
   }
 
@@ -593,7 +594,7 @@ export class BrowserWindowController {
           return;
         }
         tab.loading = false;
-        tab.title = description || 'Page failed to load';
+        tab.title = description || t('errors.load.tabTitle');
         void wc.loadURL(internalUrl('about', `?error=${encodeURIComponent(description)}&url=${encodeURIComponent(url)}`));
       }
     });
@@ -919,7 +920,7 @@ export class BrowserWindowController {
         this.ctx.openWindow({ isPrivate: command.private ?? false });
         return undefined;
       case 'settings-set':
-        return this.ctx.updateSettings(command.patch);
+        return this.ctx.updateSettings(withValidLanguage(command.patch));
       case 'suggest':
         return this.ctx.data.suggest(command.text, this.tabs.map((t) => ({ id: t.id, title: t.title, url: t.url })));
       case 'bookmark-toggle': {
@@ -935,6 +936,9 @@ export class BrowserWindowController {
         return this.tabContextMenu(command.id);
       case 'app-menu':
         return this.appMenu(command.x, command.y);
+      case 'app-menu-model':
+        // What the app menu would show, without opening it. Exists for tests.
+        return onTestProfile() ? menuModel(appMenuTemplate(this.menuHost())) : null;
       case 'thumbnails': {
         await this.captureThumbnail(this.active()!);
         return Object.fromEntries(this.tabs.map((t) => [t.id, t.thumbnail ? `data:image/jpeg;base64,${t.thumbnail}` : null]));
@@ -949,7 +953,7 @@ export class BrowserWindowController {
         const tab = this.active();
         if (tab && /^https?:/.test(tab.url)) this.ctx.profileData.store.bookmarks.addToReadingList({ url: tab.url, title: tab.title });
         this.ctx.broadcastPages({ type: 'data-changed' });
-        return this.send({ type: 'toast', message: 'Added to Reading List' });
+        return this.send({ type: 'toast', message: t('chrome.toast.readingAdded') });
       }
       case 'reading-toggle':
         this.ctx.profileData.store.bookmarks.setRead(command.id, command.read);
@@ -969,9 +973,9 @@ export class BrowserWindowController {
     if (panel === 'agent') {
       return (this.ctx.platform?.live() ?? []).map((s) => ({
         id: s.id,
-        title: s.title || s.url || 'New session',
+        title: s.title || s.url || t('chrome.agent.newSession'),
         url: s.url,
-        detail: s.phase === 'ready' ? (s.driver === 'electron-tab' ? 'Visible window' : 'Isolated browser') : 'Starting',
+        detail: s.phase === 'ready' ? t(s.driver === 'electron-tab' ? 'chrome.agent.visibleWindow' : 'chrome.agent.isolatedBrowser') : t('chrome.agent.starting'),
       }));
     }
     const { store } = this.ctx.profileData;
@@ -983,8 +987,8 @@ export class BrowserWindowController {
       }));
     if (panel === 'bookmarks') {
       return [
-        { id: 'bar', title: 'Favorites', children: tree('bar') },
-        { id: 'other', title: 'Other Bookmarks', children: tree('other') },
+        { id: 'bar', title: t('bookmarks.folder.favorites'), children: tree('bar') },
+        { id: 'other', title: t('bookmarks.folder.other'), children: tree('other') },
       ];
     }
     if (panel === 'reading-list') {
@@ -1000,154 +1004,132 @@ export class BrowserWindowController {
           id: String(visit.id),
           title: visit.title || visit.url,
           url: visit.url,
-          detail: new Date(visit.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+          detail: new Date(visit.at).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' }),
         }));
     }
     return [];
   }
 
-  private shareMenu(x: number, y: number): void {
-    const tab = this.active();
-    const wc = tab?.view?.webContents;
-    if (!tab || !wc) return;
-    const shareable = /^https?:/.test(tab.url);
-    Menu.buildFromTemplate([
-      { label: 'Copy Link', enabled: shareable, click: () => clipboard.writeText(tab.url) },
-      {
-        label: 'Email Link',
-        enabled: shareable,
-        click: () => void shell.openExternal(`mailto:?subject=${encodeURIComponent(tab.title)}&body=${encodeURIComponent(tab.url)}`),
-      },
-      { label: 'Add to Reading List', enabled: shareable, click: () => void this.handle({ type: 'reading-add' }) },
-      { type: 'separator' },
-      { label: 'Show Reader', enabled: shareable, click: () => void this.handle({ type: 'reader' }) },
-      { label: 'Picture in Picture', enabled: shareable, click: () => void this.handle({ type: 'pip' }) },
-      { type: 'separator' },
-      {
-        label: 'Save as PDF…',
-        click: () => {
-          void (async () => {
-            const picked = await dialog.showSaveDialog(this.win, { defaultPath: `.pdf` });
-            if (picked.filePath) writeFileSync(picked.filePath, await wc.printToPDF({ printBackground: true }));
-          })();
-        },
-      },
-      { label: 'Open in Default System Browser', enabled: shareable, click: () => void shell.openExternal(tab.url) },
-    ]).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
-  }
-
   // ------------------------------------------------------------ shortcuts
 
+  /** Runs the shortcut a key press stands for, as listed in the shortcut table. True when the key was taken. */
   private handleShortcut(input: Input): boolean {
     if (input.type !== 'keyDown') return false;
-    const mod = process.platform === 'darwin' ? input.meta : input.control;
-    const key = input.key.toLowerCase();
+    const press = { key: input.key, mod: hostOs.shortcutModifier.isPrimaryDown(input), shift: input.shift, alt: input.alt };
     // The window of an agent session only has the shortcuts that act on its own tabs.
-    if (this.agentId !== null && !agentShortcutAllowed({ key, mod, shift: input.shift, alt: input.alt })) return false;
+    if (this.agentId !== null && !agentShortcutAllowed(press)) return false;
+    const match = matchShortcut(press);
+    return match ? this.runShortcut(match.id, match.key, input) : false;
+  }
+
+  private runShortcut(id: ShortcutId, key: string, input: Input): boolean {
     const wc = this.activeWebContents();
-    const run = (fn: () => unknown): boolean => {
-      fn();
-      return true;
-    };
-    if (key === 'f5') return run(() => (mod ? wc?.reloadIgnoringCache() : wc?.reload()));
-    if (key === 'f12') return run(() => wc?.toggleDevTools());
-    if (key === 'f11') return run(() => this.win.setFullScreen(!this.win.isFullScreen()));
-    if (key === 'f6') return run(() => this.focusAddress());
-    if (key === 'escape' && this.win.isFullScreen() && !input.alt) return run(() => this.win.setFullScreen(false));
-    if (input.alt && !mod) {
-      if (key === 'arrowleft') return run(() => wc?.navigationHistory.goBack());
-      if (key === 'arrowright') return run(() => wc?.navigationHistory.goForward());
-      if (key === 'd') return run(() => this.focusAddress());
-      return false;
-    }
-    if (!mod) return false;
-    if (input.shift) {
-      switch (key) {
-        case 't':
-          return run(() => this.reopenClosed());
-        case 'n':
-          return run(() => this.ctx.openWindow({ isPrivate: true }));
-        case 'tab':
-          return run(() => this.cycle(-1));
-        case 'r':
-          return run(() => wc?.reloadIgnoringCache());
-        case 'i':
-          return run(() => wc?.toggleDevTools());
-        case 'l':
-        case 's':
-          return run(() => this.send({ type: 'toggle-sidebar' }));
-        case 'b':
-          return run(() => this.ctx.updateSettings({ showBookmarksBar: !this.ctx.settings().showBookmarksBar }));
-        case 'o':
-          return run(() => this.openInternal('bookmarks'));
-        case '\\':
-        case '|':
-          return run(() => this.send({ type: 'show-overview' }));
-        case 'delete':
-          return run(() => this.openInternal('history'));
-        case 'd':
-          return run(() => this.handle({ type: 'reading-add' }));
-        case 'p':
-          return run(() => this.handle({ type: 'pip' }));
-        default:
-          return false;
+    switch (id) {
+      case 'reload':
+        wc?.reload();
+        return true;
+      case 'hard-reload':
+        wc?.reloadIgnoringCache();
+        return true;
+      case 'back':
+        wc?.navigationHistory.goBack();
+        return true;
+      case 'forward':
+        wc?.navigationHistory.goForward();
+        return true;
+      case 'close-tab':
+        if (this.activeId) this.closeTab(this.activeId);
+        return true;
+      case 'next-tab':
+        this.cycle(1);
+        return true;
+      case 'previous-tab':
+        this.cycle(-1);
+        return true;
+      case 'select-tab': {
+        // 1 to 8 pick a tab by its place; 9 is always the last one.
+        const tab = this.tabs[key === '9' ? this.tabs.length - 1 : Number(key) - 1];
+        if (!tab) return false;
+        this.activate(tab.id);
+        return true;
       }
+      case 'find':
+        this.findInPage();
+        return true;
+      case 'zoom-in':
+        this.zoom(0.1);
+        return true;
+      case 'zoom-out':
+        this.zoom(-0.1);
+        return true;
+      case 'zoom-reset':
+        this.zoom('reset');
+        return true;
+      case 'leave-fullscreen':
+        // Outside full screen, and with Alt held, Esc is left to the page.
+        if (!this.win.isFullScreen() || input.alt) return false;
+        this.win.setFullScreen(false);
+        return true;
+      case 'new-tab':
+        this.addTab(NEWTAB_URL);
+        return true;
+      case 'new-window':
+        this.ctx.openWindow({});
+        return true;
+      case 'new-private-window':
+        this.ctx.openWindow({ isPrivate: true });
+        return true;
+      case 'reopen-tab':
+        this.reopenClosed();
+        return true;
+      case 'focus-address':
+        this.focusAddress();
+        return true;
+      case 'overview':
+        this.send({ type: 'show-overview' });
+        return true;
+      case 'toggle-sidebar':
+        this.send({ type: 'toggle-sidebar' });
+        return true;
+      case 'toggle-bookmarks-bar':
+        this.ctx.updateSettings({ showBookmarksBar: !this.ctx.settings().showBookmarksBar });
+        return true;
+      case 'bookmark':
+        void this.handle({ type: 'bookmark-toggle' });
+        return true;
+      case 'reading-add':
+        void this.handle({ type: 'reading-add' });
+        return true;
+      case 'history':
+        this.openInternal('history');
+        return true;
+      case 'bookmarks':
+        this.openInternal('bookmarks');
+        return true;
+      case 'downloads':
+        this.openInternal('downloads');
+        return true;
+      case 'settings':
+        this.openInternal('settings');
+        return true;
+      case 'print':
+        wc?.print({ printBackground: true });
+        return true;
+      case 'picture-in-picture':
+        void this.handle({ type: 'pip' });
+        return true;
+      case 'fullscreen':
+        this.win.setFullScreen(!this.win.isFullScreen());
+        return true;
+      case 'developer-tools':
+        wc?.toggleDevTools();
+        return true;
     }
-    switch (key) {
-      case 't':
-        return run(() => this.addTab(NEWTAB_URL));
-      case 'n':
-        return run(() => this.ctx.openWindow({}));
-      case 'w':
-      case 'f4':
-        return run(() => this.activeId && this.closeTab(this.activeId));
-      case 'l':
-      case 'k':
-      case 'e':
-        return run(() => this.focusAddress());
-      case 'r':
-        return run(() => wc?.reload());
-      case 'f':
-        return run(() => {
-          this.ui.webContents.focus();
-          this.send({ type: 'find-open' });
-        });
-      case 'd':
-        return run(() => this.handle({ type: 'bookmark-toggle' }));
-      case 'h':
-      case 'y':
-        return run(() => this.openInternal('history'));
-      case 'j':
-        return run(() => this.openInternal('downloads'));
-      case ',':
-        return run(() => this.openInternal('settings'));
-      case 'p':
-        return run(() => wc?.print({ printBackground: true }));
-      case 'tab':
-        return run(() => this.cycle(1));
-      case 'pagedown':
-        return run(() => this.cycle(1));
-      case 'pageup':
-        return run(() => this.cycle(-1));
-      case '=':
-      case '+':
-        return run(() => this.zoom(0.1));
-      case '-':
-        return run(() => this.zoom(-0.1));
-      case '0':
-        return run(() => this.zoom('reset'));
-      case '[':
-        return run(() => wc?.navigationHistory.goBack());
-      case ']':
-        return run(() => wc?.navigationHistory.goForward());
-      default:
-        if (/^[1-9]$/.test(key)) {
-          const index = key === '9' ? this.tabs.length - 1 : Number(key) - 1;
-          const tab = this.tabs[index];
-          return tab ? run(() => this.activate(tab.id)) : false;
-        }
-        return false;
-    }
+  }
+
+  private findInPage(): void {
+    this.ui.webContents.focus();
+    this.send({ type: 'find-open' });
   }
 
   private cycle(direction: 1 | -1): void {
@@ -1158,141 +1140,50 @@ export class BrowserWindowController {
 
   // ---------------------------------------------------------------- menus
 
+  /** What the menus in `window-menus.ts` may ask of this window. */
+  private menuHost(): WindowMenuHost {
+    return {
+      win: this.win,
+      agent: this.agentId !== null,
+      isPrivate: this.isPrivate,
+      session: this.session,
+      tabCount: () => this.tabs.length,
+      closedCount: () => this.closed.length,
+      groups: () => this.groups,
+      settings: () => this.ctx.settings(),
+      activeWebContents: () => this.activeWebContents(),
+      addTab: (input, opts) => void this.addTab(input, opts),
+      closeTab: (id) => this.closeTab(id),
+      reopenClosed: () => this.reopenClosed(),
+      zoom: (delta) => this.zoom(delta),
+      findInPage: () => this.findInPage(),
+      openInternal: (page) => this.openInternal(page),
+      openWindow: (options) => void this.ctx.openWindow(options),
+      updateSettings: (patch) => this.ctx.updateSettings(patch),
+      command: (command) => void this.handle(command),
+      quit: () => this.ctx.quit(),
+    };
+  }
+
+  private shareMenu(x: number, y: number): void {
+    const tab = this.active();
+    const wc = tab?.view?.webContents;
+    if (!tab || !wc) return;
+    Menu.buildFromTemplate(shareMenuTemplate(this.menuHost(), tab, wc)).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
+  }
+
   private pageContextMenu(wc: WebContents, params: Electron.ContextMenuParams, win: BaseWindow = this.win): void {
-    const items: MenuItemConstructorOptions[] = [];
-    // Addresses in the menu come from the page: they open under the same rules as `window.open`.
-    const fromInternal = isInternalAddress(wc.isDestroyed() ? '' : wc.getURL());
-    const mayOpen = (url: string): boolean => (this.agentId ? agentUrlAllowed(url) : pageOpenUrlAllowed(url) || (fromInternal && isInternalAddress(url)));
-    if (params.linkURL) {
-      const openable = mayOpen(params.linkURL);
-      items.push({ label: 'Open Link in New Tab', enabled: openable, click: () => this.addTab(params.linkURL, { background: true }) });
-      // An agent session has one window; a link of a private window stays in its private session.
-      const storage = newWindowStorage({ agent: this.agentId !== null, isPrivate: this.isPrivate });
-      if (storage === 'same-private-session') {
-        items.push({
-          label: 'Open Link in New Private Window',
-          enabled: openable,
-          click: () => this.ctx.openWindow({ urls: [params.linkURL], isPrivate: true, privateSession: this.session }),
-        });
-      } else if (storage === 'profile') {
-        items.push(
-          { label: 'Open Link in New Window', enabled: openable, click: () => this.ctx.openWindow({ urls: [params.linkURL] }) },
-          { label: 'Open Link in Private Window', enabled: openable, click: () => this.ctx.openWindow({ urls: [params.linkURL], isPrivate: true }) },
-        );
-      }
-      items.push({ label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) }, { type: 'separator' });
-    }
-    if (params.mediaType === 'image') {
-      items.push(
-        { label: 'Open Image in New Tab', enabled: mayOpen(params.srcURL) || PLAIN_IMAGE_DATA.test(params.srcURL), click: () => this.addTab(params.srcURL, { background: true }) },
-        { label: 'Save Image As…', click: () => wc.downloadURL(params.srcURL) },
-        { label: 'Copy Image', click: () => wc.copyImageAt(params.x, params.y) },
-        { type: 'separator' },
-      );
-    }
-    if (params.isEditable) {
-      items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
-    } else if (params.selectionText) {
-      const text = params.selectionText.trim();
-      items.push(
-        { role: 'copy' },
-        { label: `Search for “${text.slice(0, 32)}”`, click: () => this.addTab(text) },
-      );
-    } else if (!params.linkURL && params.mediaType === 'none') {
-      items.push(
-        { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-        { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-        { label: 'Reload', click: () => wc.reload() },
-        { type: 'separator' },
-        { label: 'Save Page As…', click: () => wc.downloadURL(wc.getURL()) },
-        { label: 'Print…', click: () => wc.print({ printBackground: true }) },
-        { label: 'View Page Source', click: () => this.addTab(`view-source:${wc.getURL()}`) },
-      );
-    }
-    items.push({ type: 'separator' }, { label: 'Inspect', click: () => wc.inspectElement(params.x, params.y) });
-    Menu.buildFromTemplate(items).popup({ window: win });
+    Menu.buildFromTemplate(pageMenuTemplate(this.menuHost(), wc, params)).popup({ window: win });
   }
 
   private tabContextMenu(id: string): void {
     const tab = this.find(id);
     if (!tab) return;
-    const groupItems: MenuItemConstructorOptions[] = this.groups.map((g) => ({
-      label: g.name,
-      type: 'radio',
-      checked: tab.groupId === g.id,
-      click: () => this.handle({ type: 'tab-group', id, groupId: g.id }),
-    }));
-    Menu.buildFromTemplate([
-      { label: 'New Tab', click: () => this.addTab(NEWTAB_URL, { after: id }) },
-      { label: 'Duplicate', click: () => this.handle({ type: 'tab-duplicate', id }) },
-      { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', click: () => this.handle({ type: 'tab-pin', id, pinned: !tab.pinned }) },
-      { label: tab.muted ? 'Unmute Tab' : 'Mute Tab', click: () => this.handle({ type: 'tab-mute', id, muted: !tab.muted }) },
-      { type: 'separator' },
-      {
-        label: 'Move to Tab Group',
-        submenu: [
-          {
-            label: 'New Tab Group',
-            click: () => this.handle({ type: 'group-create', name: tab.title.slice(0, 24) || 'Group', color: this.ctx.settings().accent, tabIds: [id] }),
-          },
-          ...(tab.groupId ? [{ label: 'Remove from Group', click: () => this.handle({ type: 'tab-group', id, groupId: null }) }] : []),
-          ...(groupItems.length ? [{ type: 'separator' as const }, ...groupItems] : []),
-        ],
-      },
-      {
-        label: 'Move to New Window',
-        // The tab keeps its storage: a private tab stays in its private session, and a tab of an agent session stays in its window.
-        enabled: this.tabs.length > 1 && newWindowStorage({ agent: this.agentId !== null, isPrivate: this.isPrivate }) !== 'none',
-        click: () => {
-          const url = tab.url;
-          const storage = newWindowStorage({ agent: this.agentId !== null, isPrivate: this.isPrivate });
-          if (storage === 'none') return;
-          this.closeTab(id);
-          this.ctx.openWindow(storage === 'same-private-session' ? { urls: [url], isPrivate: true, privateSession: this.session } : { urls: [url] });
-        },
-      },
-      { type: 'separator' },
-      { label: 'Close Tab', click: () => this.closeTab(id) },
-      { label: 'Close Other Tabs', enabled: this.tabs.length > 1, click: () => this.handle({ type: 'tab-close-others', id }) },
-      { label: 'Reopen Closed Tab', enabled: this.closed.length > 0, click: () => this.reopenClosed() },
-    ]).popup({ window: this.win });
+    Menu.buildFromTemplate(tabMenuTemplate(this.menuHost(), tab)).popup({ window: this.win });
   }
 
   private appMenu(x: number, y: number): void {
-    const wc = this.activeWebContents();
-    const settings = this.ctx.settings();
-    Menu.buildFromTemplate([
-      { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => this.addTab(NEWTAB_URL) },
-      { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => this.ctx.openWindow({}) },
-      { label: 'New Private Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => this.ctx.openWindow({ isPrivate: true }) },
-      { type: 'separator' },
-      { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => this.openInternal('history') },
-      { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => this.openInternal('bookmarks') },
-      { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => this.openInternal('downloads') },
-      { label: 'Passwords', click: () => this.openInternal('passwords') },
-      { label: 'Extensions', click: () => this.openInternal('extensions') },
-      { type: 'separator' },
-      { label: 'Agent Dashboard', click: () => this.openInternal('dashboard') },
-      { type: 'separator' },
-      {
-        label: 'Zoom',
-        submenu: [
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => this.zoom(0.1) },
-          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => this.zoom(-0.1) },
-          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => this.zoom('reset') },
-        ],
-      },
-      { label: 'Find in Page…', accelerator: 'CmdOrCtrl+F', click: () => { this.ui.webContents.focus(); this.send({ type: 'find-open' }); } },
-      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => wc?.print({ printBackground: true }) },
-      { label: 'Show Bookmarks Bar', type: 'checkbox', checked: settings.showBookmarksBar, click: () => this.ctx.updateSettings({ showBookmarksBar: !settings.showBookmarksBar }) },
-      { label: 'Developer Tools', accelerator: 'F12', click: () => wc?.toggleDevTools() },
-      { type: 'separator' },
-      { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => this.openInternal('settings') },
-      { label: 'Diagnostics', click: () => this.openInternal('diagnostics') },
-      { label: 'About Bonnie', click: () => this.openInternal('about') },
-      { type: 'separator' },
-      { label: 'Quit', click: () => this.ctx.quit() },
-    ]).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
+    Menu.buildFromTemplate(appMenuTemplate(this.menuHost())).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
   }
 
   openExternal(url: string): void {

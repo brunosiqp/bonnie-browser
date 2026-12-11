@@ -1,4 +1,5 @@
 /** Pure helpers for popup windows: what their address strip shows and where they may sit. */
+import type { Locale } from './i18n/locale';
 import { INTERNAL_SCHEME, type Rect, type ThemeMode } from './types';
 
 import { isLoopbackHost, parseUrl } from './urls';
@@ -58,6 +59,8 @@ export interface PopupBarState {
   port: string;
   loading: boolean;
   theme: ThemeMode;
+  /** The interface language the strip writes its indicator in. */
+  locale: Locale;
 }
 
 export interface OriginParts {

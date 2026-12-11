@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
+import { setLocale, t, type MessageKey } from '../../../shared/i18n';
 import { formatOrigin, truncateHostLeft, type PopupBarState, type PopupSecurity } from '../../../shared/popup';
 import { Icon, type IconName } from '../icons';
 import './popup.css';
@@ -20,14 +21,14 @@ const ICONS: Record<PopupSecurity, IconName> = {
   neutral: 'globe',
 };
 
-const LABELS: Record<PopupSecurity, string> = {
-  secure: 'Connection is secure',
-  insecure: 'Not secure',
-  'certificate-error': 'Certificate error',
-  error: 'Page failed to load',
-  local: 'Local page',
-  internal: 'Browser page',
-  neutral: 'Page written by this site',
+const LABELS: Record<PopupSecurity, MessageKey> = {
+  secure: 'chrome.popup.secure',
+  insecure: 'chrome.popup.insecure',
+  'certificate-error': 'chrome.popup.certificateError',
+  error: 'chrome.popup.error',
+  local: 'chrome.popup.local',
+  internal: 'chrome.popup.internal',
+  neutral: 'chrome.popup.neutral',
 };
 
 /** Indicators that are spelled out next to the icon, not only in its tooltip. */
@@ -70,20 +71,23 @@ function Bar(): JSX.Element | null {
   });
 
   if (!state) return null;
+  // The language arrives with the state of the strip, the only thing this view receives.
+  setLocale(state.locale);
+  const label = t(LABELS[state.security]);
   const origin = formatOrigin(state);
   const host = Number.isFinite(maxHost) ? truncateHostLeft(state.host, maxHost) : state.host;
   return (
-    <div className={`bar security-${state.security}`} role="group" aria-label={`${LABELS[state.security]}: ${origin}`}>
-      <span className="indicator" title={LABELS[state.security]}>
+    <div className={`bar security-${state.security}`} role="group" aria-label={t('chrome.popup.label', { security: label, origin })}>
+      <span className="indicator" title={label}>
         <Icon name={ICONS[state.security]} size={13} />
-        {SPELLED_OUT.includes(state.security) && <span className="indicator-label">{LABELS[state.security]}</span>}
+        {SPELLED_OUT.includes(state.security) && <span className="indicator-label">{label}</span>}
       </span>
       <span id="origin" className="origin" ref={text} title={origin} data-origin={origin} data-security={state.security}>
         <span className="origin-scheme">{state.scheme}</span>
         <span className="origin-host">{host}</span>
         <span className="origin-port">{state.port}</span>
       </span>
-      {state.loading && <span className="progress" aria-label="Loading" />}
+      {state.loading && <span className="progress" aria-label={t('chrome.loading')} />}
     </div>
   );
 }

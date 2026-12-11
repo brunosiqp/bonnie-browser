@@ -1,4 +1,5 @@
 /** Contract between internal pages (bonnie://) and the main process. */
+import type { Locale } from './i18n/locale';
 
 export interface SiteLink {
   title: string;
@@ -77,6 +78,8 @@ export interface PlatformInfo {
 }
 
 export interface PageBridge {
+  /** The interface language when the page was loaded. */
+  locale: Locale;
   call<T = unknown>(method: string, ...args: unknown[]): Promise<T>;
   on(listener: (event: { type: string; [key: string]: unknown }) => void): () => void;
 }

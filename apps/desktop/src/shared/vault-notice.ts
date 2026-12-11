@@ -1,4 +1,5 @@
 /** What the person is told about the state of the password vault. */
+import { getLocale, translate, type Locale } from './i18n';
 
 export interface VaultStatus {
   /** Set when the vault had to be restored from the backup key or started over. */
@@ -7,14 +8,13 @@ export interface VaultStatus {
   unprotected: boolean;
 }
 
-/** One line for the vault status shown on the Passwords page, or null when all is well. */
-export function vaultStatusMessage(status: VaultStatus): string | null {
-  if (status.recovery === 'reset') {
-    return 'The password vault could not be opened and was started over. The previous files were kept next to it for inspection.';
-  }
-  if (status.unprotected) {
-    return 'The password vault key is stored without operating system protection on this device, because no encryption service is available.';
-  }
+/**
+ * One line for the vault status shown on the Passwords page, or null when all is well. The
+ * log asks for it in en-US.
+ */
+export function vaultStatusMessage(status: VaultStatus, locale: Locale = getLocale()): string | null {
+  if (status.recovery === 'reset') return translate(locale, 'passwords.vault.reset');
+  if (status.unprotected) return translate(locale, 'passwords.vault.unprotected');
   return null;
 }
 
@@ -23,7 +23,7 @@ export function vaultStatusMessage(status: VaultStatus): string | null {
  * unprotected state is announced once and again only after protection was restored and lost.
  */
 export function vaultNotice(status: VaultStatus, alreadyToldUnprotected: boolean): string | null {
-  if (status.recovery === 'reset') return 'The password vault could not be opened and was reset. See Passwords for details.';
-  if (status.unprotected && !alreadyToldUnprotected) return 'Saved passwords are not protected by the operating system on this device. See Passwords for details.';
+  if (status.recovery === 'reset') return translate(getLocale(), 'passwords.vault.resetNotice');
+  if (status.unprotected && !alreadyToldUnprotected) return translate(getLocale(), 'passwords.vault.unprotectedNotice');
   return null;
 }

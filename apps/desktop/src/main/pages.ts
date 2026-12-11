@@ -12,11 +12,14 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppInfo, BookmarkNode, HistoryEntry, PasswordEntry, StartPageData, StartPageSections, Wallpaper } from '../shared/page-api';
+import { t } from '../shared/i18n';
 import type { UiSettings } from '../shared/types';
 import { vaultStatusMessage } from '../shared/vault-notice';
 import type { AppContext } from './context';
 import { SEARCH_ENGINES } from './input';
 import { isInternalUrl } from './internal';
+import { withValidLanguage } from './locale';
+import { hostPlatform } from './os';
 import { isDefaultBrowser, openDefaultAppsSettings } from './services/default-browser';
 
 type Handler = (args: unknown[], sender: WebContents) => unknown;
@@ -36,7 +39,7 @@ export function appInfo(ctx: AppContext): AppInfo {
     chromium: process.versions.chrome ?? '',
     electron: process.versions.electron ?? '',
     node: process.versions.node,
-    platform: `${process.platform} ${process.arch}`,
+    platform: `${hostPlatform} ${process.arch}`,
     userData: ctx.userData,
     isDefaultBrowser: isDefaultBrowser(),
     packaged: app.isPackaged,
@@ -78,7 +81,7 @@ export function registerPageBridge(ctx: AppContext): void {
       await ctx.profileSession().clearStorageData();
       await ctx.profileSession().clearCache();
       changed();
-      return 'Browsing data cleared.';
+      return t('settings.clearData.done');
     },
 
     'newtab.data': (_args, sender): StartPageData => {
@@ -122,16 +125,16 @@ export function registerPageBridge(ctx: AppContext): void {
     'history.clear': () => store.history.clear(),
 
     'bookmarks.tree': (): BookmarkNode[] => [
-      { id: 'bar', title: 'Favorites', children: bookmarkTree('bar') },
-      { id: 'other', title: 'Other Bookmarks', children: bookmarkTree('other') },
-      { id: 'reading-list', title: 'Reading List', children: bookmarkTree('reading-list') },
+      { id: 'bar', title: t('bookmarks.folder.favorites'), children: bookmarkTree('bar') },
+      { id: 'other', title: t('bookmarks.folder.other'), children: bookmarkTree('other') },
+      { id: 'reading-list', title: t('bookmarks.folder.readingList'), children: bookmarkTree('reading-list') },
     ],
     'bookmarks.remove': ([id]) => {
       store.bookmarks.remove(str(id, 128));
       ctx.broadcast();
     },
     'bookmarks.importHtml': async () => {
-      const picked = await dialog.showOpenDialog({ title: 'Import Bookmarks', filters: [{ name: 'Bookmarks', extensions: ['html', 'htm'] }], properties: ['openFile'] });
+      const picked = await dialog.showOpenDialog({ title: t('bookmarks.import.dialogTitle'), filters: [{ name: t('bookmarks.fileType'), extensions: ['html', 'htm'] }], properties: ['openFile'] });
       const file = picked.filePaths[0];
       if (!file) return 0;
       const count = store.bookmarks.importTree(parseBookmarksHtml(readFileSync(file, 'utf8')));
@@ -139,7 +142,7 @@ export function registerPageBridge(ctx: AppContext): void {
       return count;
     },
     'bookmarks.exportHtml': async () => {
-      const picked = await dialog.showSaveDialog({ title: 'Export Bookmarks', defaultPath: 'bonnie-bookmarks.html', filters: [{ name: 'Bookmarks', extensions: ['html'] }] });
+      const picked = await dialog.showSaveDialog({ title: t('bookmarks.export.dialogTitle'), defaultPath: 'bonnie-bookmarks.html', filters: [{ name: t('bookmarks.fileType'), extensions: ['html'] }] });
       if (picked.filePath) writeFileSync(picked.filePath, exportBookmarksHtml(store.bookmarks.exportTree()));
     },
 
@@ -155,7 +158,7 @@ export function registerPageBridge(ctx: AppContext): void {
     'passwords.reveal':([id]) => store.passwords.reveal(str(id, 128)),
     'passwords.remove': ([id]) => store.passwords.remove(str(id, 128)),
     'passwords.importCsv': async () => {
-      const picked = await dialog.showOpenDialog({ title: 'Import Passwords', filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] });
+      const picked = await dialog.showOpenDialog({ title: t('passwords.import.dialogTitle'), filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] });
       const file = picked.filePaths[0];
       if (!file) return null;
       let imported = 0;
@@ -180,7 +183,7 @@ export function registerPageBridge(ctx: AppContext): void {
       importSources: locateChromiumProfiles().map((p) => ({ id: p.path, browser: p.browser === 'chrome' ? 'Google Chrome' : 'Microsoft Edge', profile: p.profile })),
       update: ctx.updater.current(),
     }),
-    'settings.setUi': ([patch]) => ctx.updateSettings((patch ?? {}) as Partial<UiSettings>),
+    'settings.setUi': ([patch]) => ctx.updateSettings(withValidLanguage((patch ?? {}) as Partial<UiSettings>)),
     'settings.setFlag': ([key, value]) => {
       if (typeof key !== 'string' || !FLAGS.has(key) || typeof value !== 'boolean') throw new Error('Invalid argument');
       ctx.setPref(key, value);
@@ -243,7 +246,7 @@ export function registerPageBridge(ctx: AppContext): void {
     'extensions.list': () => ctx.extensions.list(),
     'extensions.install': ([input]) => ctx.extensions.installFromStore(str(input, 512), process.versions.chrome ?? '130.0.0.0'),
     'extensions.loadUnpacked': async () => {
-      const picked = await dialog.showOpenDialog({ title: 'Load Unpacked Extension', properties: ['openDirectory'] });
+      const picked = await dialog.showOpenDialog({ title: t('extensions.loadUnpacked.dialogTitle'), properties: ['openDirectory'] });
       return picked.filePaths[0] ? ctx.extensions.loadUnpacked(picked.filePaths[0]) : null;
     },
     'extensions.remove': ([id]) => {

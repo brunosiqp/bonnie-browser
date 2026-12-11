@@ -3,7 +3,12 @@ import { contextBridge, ipcRenderer } from 'electron';
 // Only internal pages (bonnie://) receive the privileged bridge. The main process
 // re-validates the sender URL on every call, so this check is a convenience, not the boundary.
 if (location.protocol === 'bonnie:') {
+  // Asked once, before the page draws its first text; a later change arrives as a page event.
+  // The page checks the value it gets: a sandboxed preload script is one file and takes no
+  // code from the rest of the app.
+  const locale: unknown = ipcRenderer.sendSync('bonnie:locale');
   contextBridge.exposeInMainWorld('bonniePage', {
+    locale,
     call: (method: string, ...args: unknown[]) => ipcRenderer.invoke('bonnie:page', method, args),
     on: (listener: (event: unknown) => void) => {
       const handler = (_event: unknown, payload: unknown): void => listener(payload);

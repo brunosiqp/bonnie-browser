@@ -1,4 +1,5 @@
 /** The notice the browser shows on top of a page that entered full screen. */
+import { t } from './i18n';
 import { formatOrigin, popupDisplay } from './popup';
 
 export const FULLSCREEN_HINT_MS = 4500;
@@ -11,17 +12,17 @@ const HOST_MAX = 48;
 function who(url: string, ownerOrigin: string | null): string {
   const shown = popupDisplay(url, ownerOrigin, null);
   // Addresses without a host (a blank or self-contained document) have no origin worth naming.
-  return shown.host && shown.scheme !== 'about:' ? formatOrigin(shown, HOST_MAX) : 'This page';
+  return shown.host && shown.scheme !== 'about:' ? formatOrigin(shown, HOST_MAX) : t('chrome.hint.thisPage');
 }
 
 /** "<origin> is in full screen. Press Esc to exit." with the origin taken from the parsed address. */
 export function fullscreenHintText(url: string, ownerOrigin: string | null = null): string {
-  return `${who(url, ownerOrigin)} is in full screen. Press Esc to exit.`;
+  return t('chrome.hint.fullscreen', { who: who(url, ownerOrigin) });
 }
 
 /** The notice for a page that took hold of the mouse pointer. */
 export function pointerLockHintText(url: string, ownerOrigin: string | null = null): string {
-  return `${who(url, ownerOrigin)} has hidden your pointer. Press Esc to show it.`;
+  return t('chrome.hint.pointerLock', { who: who(url, ownerOrigin) });
 }
 
 function escapeHtml(text: string): string {

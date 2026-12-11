@@ -6,6 +6,7 @@ import { startAgentPlatform } from './services/agent-platform';
 import { canonicalPath, isPathInside } from './services/paths';
 import { selectProfileFromArgv } from './services/profiles';
 import { AppContext } from './context';
+import { applyChromiumLanguage, followLanguageSetting, storedLanguage } from './locale';
 import { profileLocation } from './profile-location';
 
 const customUserData = process.env['BONNIE_USER_DATA'];
@@ -33,6 +34,9 @@ const customDownloads = process.env['BONNIE_DOWNLOADS_DIR'];
 if (customDownloads && customUserData && !profileLocation.insideDefault && isAbsolute(customDownloads)) app.setPath('downloads', customDownloads);
 
 selectProfileFromArgv(process.argv);
+
+// Chromium takes its own language at start; the interface follows the setting at any time.
+applyChromiumLanguage();
 
 app.setName('Bonnie');
 app.setAppUserModelId('io.github.brunosiqp.bonnie');
@@ -68,9 +72,15 @@ if (!app.requestSingleInstanceLock()) {
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
   void app.whenReady().then(async () => {
+    // Texts are asked for while the app is put together, so the language is known first: from
+    // the stored setting, then from the settings of the running app.
+    const stored = storedLanguage(app.getPath('userData'));
+    const languageNote = followLanguageSetting(() => stored);
     context = await AppContext.create();
-    context.restoreOrOpen(urlsFromArgv(process.argv));
     const started = context;
+    followLanguageSetting(() => started.settings().language);
+    if (languageNote) started.log(languageNote);
+    context.restoreOrOpen(urlsFromArgv(process.argv));
     startAgentPlatform(started).catch((error: unknown) => started.log(`agent platform failed to start: ${String(error)}`));
   });
   app.on('window-all-closed', () => app.quit());

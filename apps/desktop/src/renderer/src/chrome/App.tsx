@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { DEFAULT_LOCALE, isLocale, setLocale, t, type MessageKey } from '../../../shared/i18n';
 import type { BonnieUiApi, SidebarItem, SidebarPanel, Suggestion, TabState, UiCommand, WindowState } from '../../../shared/types';
 import { Icon, type IconName } from '../icons';
 
@@ -7,6 +8,9 @@ declare global {
     bonnie: BonnieUiApi;
   }
 }
+
+// Known before the first text is drawn; later changes arrive with the window state.
+setLocale(isLocale(window.bonnie.locale) ? window.bonnie.locale : DEFAULT_LOCALE);
 
 const cmd = <T = unknown,>(command: UiCommand): Promise<T> => window.bonnie.cmd<T>(command);
 
@@ -42,7 +46,7 @@ function IconButton(props: {
 
 function Favicon({ tab }: { tab: TabState }): JSX.Element {
   const [failed, setFailed] = useState<string | null>(null);
-  if (tab.loading) return <span className="spinner" aria-label="Loading" />;
+  if (tab.loading) return <span className="spinner" aria-label={t('chrome.loading')} />;
   if (tab.favicon && failed !== tab.favicon) {
     return <img className="favicon" src={tab.favicon} alt="" onError={() => setFailed(tab.favicon)} />;
   }
@@ -58,21 +62,21 @@ function WindowControls({ state }: { state: WindowState }): JSX.Element {
   if (state.settings.windowControls === 'mac') {
     return (
       <div className={`traffic${state.focused ? '' : ' is-blurred'}`}>
-        <button className="traffic-dot traffic-close" title="Close" aria-label="Close window" onClick={act('close')} />
-        <button className="traffic-dot traffic-min" title="Minimize" aria-label="Minimize window" onClick={act('minimize')} />
-        <button className="traffic-dot traffic-max" title="Zoom" aria-label="Maximize window" onClick={act('maximize')} />
+        <button className="traffic-dot traffic-close" title={t('chrome.window.close')} aria-label={t('chrome.window.closeLabel')} onClick={act('close')} />
+        <button className="traffic-dot traffic-min" title={t('chrome.window.minimize')} aria-label={t('chrome.window.minimizeLabel')} onClick={act('minimize')} />
+        <button className="traffic-dot traffic-max" title={t('chrome.window.zoom')} aria-label={t('chrome.window.maximizeLabel')} onClick={act('maximize')} />
       </div>
     );
   }
   return (
     <div className="caption-buttons">
-      <button title="Minimize" aria-label="Minimize window" onClick={act('minimize')}>
+      <button title={t('chrome.window.minimize')} aria-label={t('chrome.window.minimizeLabel')} onClick={act('minimize')}>
         <Icon name="minimize" size={14} />
       </button>
-      <button title="Maximize" aria-label="Maximize window" onClick={act('maximize')}>
+      <button title={t('chrome.window.maximize')} aria-label={t('chrome.window.maximizeLabel')} onClick={act('maximize')}>
         <Icon name="maximize" size={12} />
       </button>
-      <button className="caption-close" title="Close" aria-label="Close window" onClick={act('close')}>
+      <button className="caption-close" title={t('chrome.window.close')} aria-label={t('chrome.window.closeLabel')} onClick={act('close')}>
         <Icon name="close" size={14} />
       </button>
     </div>
@@ -169,15 +173,15 @@ function AddressField({ tab, focusSignal, onOverlay }: AddressProps): JSX.Elemen
             className="address-input"
             value={text}
             spellCheck={false}
-            placeholder="Search or enter website name"
-            aria-label="Address and search"
+            placeholder={t('chrome.address.placeholder')}
+            aria-label={t('chrome.address.label')}
             onChange={(e) => update(e.target.value)}
             onKeyDown={onKey}
             onBlur={() => setTimeout(end, 120)}
           />
         </>
       ) : (
-        <button className="address-display" onClick={begin} aria-label="Address and search">
+        <button className="address-display" onClick={begin} aria-label={t('chrome.address.label')}>
           {tab.displayUrl ? (
             <>
               <span className={`address-icon security-${tab.security}`}>
@@ -190,7 +194,7 @@ function AddressField({ tab, focusSignal, onOverlay }: AddressProps): JSX.Elemen
               <span className="address-icon">
                 <Icon name="search" size={13} />
               </span>
-              <span className="address-placeholder">Search or enter website name</span>
+              <span className="address-placeholder">{t('chrome.address.placeholder')}</span>
             </>
           )}
         </button>
@@ -198,8 +202,8 @@ function AddressField({ tab, focusSignal, onOverlay }: AddressProps): JSX.Elemen
       {!editing && tab.displayUrl && (
         <button
           className="address-action"
-          title={tab.loading ? 'Stop' : 'Reload'}
-          aria-label={tab.loading ? 'Stop loading' : 'Reload page'}
+          title={tab.loading ? t('chrome.address.stop') : t('chrome.address.reload')}
+          aria-label={tab.loading ? t('chrome.address.stopLabel') : t('chrome.address.reloadLabel')}
           onClick={() => void cmd({ type: tab.loading ? 'stop' : 'reload' })}
         >
           <Icon name={tab.loading ? 'stop' : 'reload'} size={13} />
@@ -225,7 +229,7 @@ function AddressField({ tab, focusSignal, onOverlay }: AddressProps): JSX.Elemen
                 />
               </span>
               <span className="suggestion-title">{item.title}</span>
-              <span className="suggestion-url">{item.kind === 'search' ? 'Search' : item.kind === 'tab' ? 'Switch to tab' : hostOf(item.url)}</span>
+              <span className="suggestion-url">{item.kind === 'search' ? t('chrome.suggestion.search') : item.kind === 'tab' ? t('chrome.suggestion.switchToTab') : hostOf(item.url)}</span>
             </button>
           ))}
         </div>
@@ -253,8 +257,8 @@ function TabPill({ tab, active }: { tab: TabState; active: boolean; compact?: bo
       {!tab.pinned && (
         <button
           className="tab-close"
-          title="Close tab"
-          aria-label={`Close ${tab.title}`}
+          title={t('chrome.tab.close')}
+          aria-label={t('chrome.tab.closeNamed', { title: tab.title })}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={() => void cmd({ type: 'tab-close', id: tab.id })}
         >
@@ -262,12 +266,12 @@ function TabPill({ tab, active }: { tab: TabState; active: boolean; compact?: bo
         </button>
       )}
       <Favicon tab={tab} />
-      {!tab.pinned && <span className="tab-title">{(tab.title && !/^[a-z]+:\/\//i.test(tab.title) ? tab.title : hostOf(tab.displayUrl)) || 'Start Page'}</span>}
+      {!tab.pinned && <span className="tab-title">{(tab.title && !/^[a-z]+:\/\//i.test(tab.title) ? tab.title : hostOf(tab.displayUrl)) || t('chrome.startPage')}</span>}
       {(tab.audible || tab.muted) && (
         <button
           className="tab-audio"
-          title={tab.muted ? 'Unmute tab' : 'Mute tab'}
-          aria-label={tab.muted ? 'Unmute tab' : 'Mute tab'}
+          title={tab.muted ? t('chrome.tab.unmute') : t('chrome.tab.mute')}
+          aria-label={tab.muted ? t('chrome.tab.unmute') : t('chrome.tab.mute')}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={() => void cmd({ type: 'tab-mute', id: tab.id, muted: !tab.muted })}
         >
@@ -278,13 +282,19 @@ function TabPill({ tab, active }: { tab: TabState; active: boolean; compact?: bo
   );
 }
 
-const PANELS: { id: SidebarPanel; icon: IconName; label: string }[] = [
-  { id: 'tabs', icon: 'tabs', label: 'Tabs' },
-  { id: 'bookmarks', icon: 'bookmark', label: 'Bookmarks' },
-  { id: 'reading-list', icon: 'glasses', label: 'Reading List' },
-  { id: 'history', icon: 'history', label: 'History' },
-  { id: 'agent', icon: 'agent', label: 'Agent' },
+const PANELS: { id: SidebarPanel; icon: IconName; label: MessageKey }[] = [
+  { id: 'tabs', icon: 'tabs', label: 'chrome.sidebar.tabs' },
+  { id: 'bookmarks', icon: 'bookmark', label: 'chrome.sidebar.bookmarks' },
+  { id: 'reading-list', icon: 'glasses', label: 'chrome.sidebar.readingList' },
+  { id: 'history', icon: 'history', label: 'chrome.sidebar.history' },
+  { id: 'agent', icon: 'agent', label: 'chrome.sidebar.agent' },
 ];
+
+const SHOW_ALL: Partial<Record<SidebarPanel, MessageKey>> = {
+  bookmarks: 'chrome.sidebar.showAllBookmarks',
+  'reading-list': 'chrome.sidebar.showAllReadingList',
+  history: 'chrome.sidebar.showAllHistory',
+};
 
 function Sidebar({ state }: { state: WindowState }): JSX.Element {
   const panel = state.settings.sidebarPanel;
@@ -303,10 +313,10 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
       }}
     >
       <Favicon tab={tab} />
-      <span className="side-row-title">{tab.title || 'Start Page'}</span>
+      <span className="side-row-title">{tab.title || t('chrome.startPage')}</span>
       <button
         className="side-row-close"
-        aria-label={`Close ${tab.title}`}
+        aria-label={t('chrome.tab.closeNamed', { title: tab.title })}
         onClick={(e) => {
           e.stopPropagation();
           void cmd({ type: 'tab-close', id: tab.id });
@@ -324,7 +334,7 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
             key={p.id}
             role="tab"
             aria-selected={panel === p.id}
-            title={p.label}
+            title={t(p.label)}
             className={panel === p.id ? 'is-active' : ''}
             onClick={() => void cmd({ type: 'settings-set', patch: { sidebarPanel: p.id } })}
           >
@@ -336,7 +346,10 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
         {panel === 'tabs' && (
           <>
             <div className="side-heading">
-              {state.agentSession ? 'Agent session' : state.isPrivate ? 'Private' : state.profile.name} · {state.tabs.length} {state.tabs.length === 1 ? 'tab' : 'tabs'}
+              {t('chrome.sidebar.tabCount', {
+                owner: state.agentSession ? t('chrome.toolbar.agentSession') : state.isPrivate ? t('chrome.toolbar.private') : state.profile.name,
+                count: state.tabs.length,
+              })}
             </div>
             {grouped.loose.map(row)}
             {grouped.groups.map(({ group, tabs }) => (
@@ -358,7 +371,7 @@ function Sidebar({ state }: { state: WindowState }): JSX.Element {
               </div>
             ))}
             <button className="side-action" onClick={() => void cmd({ type: 'tab-new' })}>
-              <Icon name="plus" size={13} /> New Tab
+              <Icon name="plus" size={13} /> {t('chrome.sidebar.newTab')}
             </button>
           </>
         )}
@@ -400,7 +413,7 @@ function SideItems({ items, panel, depth = 0 }: { items: SidebarItem[]; panel: S
             {item.children && item.children.length > 0 ? (
               <SideItems items={item.children} panel={panel} depth={depth + 1} />
             ) : (
-              <div className="side-hint">Nothing here yet.</div>
+              <div className="side-hint">{t('chrome.sidebar.empty')}</div>
             )}
           </div>
         ),
@@ -414,22 +427,24 @@ function SidebarData({ panel, refreshKey }: { panel: SidebarPanel; refreshKey: s
   useEffect(() => {
     void cmd<SidebarItem[]>({ type: 'sidebar-data', panel }).then(setItems);
   }, [panel, refreshKey]);
-  const label = PANELS.find((p) => p.id === panel)?.label ?? '';
+  const labelKey = PANELS.find((p) => p.id === panel)?.label;
+  const label = labelKey ? t(labelKey) : '';
+  const showAll = SHOW_ALL[panel];
   const page = panel === 'history' ? 'history' : 'bookmarks';
   return (
     <>
       {panel !== 'bookmarks' && <div className="side-heading">{label}</div>}
       {items && items.length === 0 && (
-        <div className="side-hint">{panel === 'reading-list' ? 'Press Ctrl+Shift+D to save a page for later.' : 'Nothing here yet.'}</div>
+        <div className="side-hint">{panel === 'reading-list' ? t('chrome.sidebar.readingHint') : t('chrome.sidebar.empty')}</div>
       )}
       {items && <SideItems items={items} panel={panel} />}
       {panel === 'reading-list' && (
         <button className="side-action" onClick={() => void cmd({ type: 'reading-add' })}>
-          <Icon name="plus" size={13} /> Add Current Page
+          <Icon name="plus" size={13} /> {t('chrome.sidebar.addCurrentPage')}
         </button>
       )}
       <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page })}>
-        <Icon name="external" size={13} /> Show All {label}
+        <Icon name="external" size={13} /> {showAll ? t(showAll) : label}
       </button>
     </>
   );
@@ -445,9 +460,9 @@ function AgentPanel(): JSX.Element {
   }, []);
   return (
     <>
-      <div className="side-heading">Agent sessions</div>
+      <div className="side-heading">{t('chrome.agent.heading')}</div>
       {sessions.length === 0 ? (
-        <div className="side-hint">No sessions are running. Sessions your agents start appear here, apart from your own browsing.</div>
+        <div className="side-hint">{t('chrome.agent.empty')}</div>
       ) : (
         sessions.map((session) => (
           <button key={session.id} className="side-item" title={session.url} onClick={() => void cmd({ type: 'agent-focus', id: session.id })}>
@@ -458,7 +473,7 @@ function AgentPanel(): JSX.Element {
         ))
       )}
       <button className="side-action" onClick={() => void cmd({ type: 'open-internal', page: 'dashboard' })}>
-        <Icon name="external" size={13} /> Open Agent Dashboard
+        <Icon name="external" size={13} /> {t('chrome.agent.openDashboard')}
       </button>
     </>
   );
@@ -469,7 +484,7 @@ function FavoritesBar({ refreshKey }: { refreshKey: string }): JSX.Element | nul
   useEffect(() => {
     void cmd<SidebarItem[]>({ type: 'favorites' }).then(setItems);
   }, [refreshKey]);
-  if (items.length === 0) return <div className="favbar favbar-empty">Bookmark a page with Ctrl+D to see it here.</div>;
+  if (items.length === 0) return <div className="favbar favbar-empty">{t('chrome.favbar.empty')}</div>;
   return (
     <div className="favbar">
       {items.slice(0, 24).map((item) => (
@@ -492,8 +507,8 @@ function FindBar({ result, onClose }: { result: { active: number; matches: numbe
       <input
         ref={ref}
         value={text}
-        placeholder="Find in page"
-        aria-label="Find in page"
+        placeholder={t('chrome.find.placeholder')}
+        aria-label={t('chrome.find.placeholder')}
         onChange={(e) => {
           setText(e.target.value);
           search(e.target.value);
@@ -503,11 +518,11 @@ function FindBar({ result, onClose }: { result: { active: number; matches: numbe
           if (e.key === 'Escape') onClose();
         }}
       />
-      <span className="findbar-count">{text ? `${result.active} of ${result.matches}` : ''}</span>
-      <IconButton icon="back" title="Previous match" onClick={() => search(text, true, false)} />
-      <IconButton icon="forward" title="Next match" onClick={() => search(text, true, true)} />
+      <span className="findbar-count">{text ? t('chrome.find.count', { active: result.active, matches: result.matches }) : ''}</span>
+      <IconButton icon="back" title={t('chrome.find.previous')} onClick={() => search(text, true, false)} />
+      <IconButton icon="forward" title={t('chrome.find.next')} onClick={() => search(text, true, true)} />
       <button className="findbar-done" onClick={onClose}>
-        Done
+        {t('chrome.find.done')}
       </button>
     </div>
   );
@@ -533,9 +548,9 @@ function Overview({ state, onClose }: { state: WindowState; onClose: () => void 
           >
             <div className="overview-title">
               <Favicon tab={tab} />
-              <span>{tab.title || 'Start Page'}</span>
+              <span>{tab.title || t('chrome.startPage')}</span>
               <button
-                aria-label={`Close ${tab.title}`}
+                aria-label={t('chrome.tab.closeNamed', { title: tab.title })}
                 onClick={(e) => {
                   e.stopPropagation();
                   void cmd({ type: 'tab-close', id: tab.id });
@@ -632,6 +647,8 @@ export function App(): JSX.Element | null {
   }, [fullscreen, state?.settings.sidebarOpen, state?.settings.toolbarLayout, state?.settings.showBookmarksBar, findOpen, hasState, state?.tabs.length]);
 
   if (!state) return null;
+  // Set while rendering, before any text of this pass is drawn; a new state redraws the whole chrome.
+  setLocale(state.locale);
   const active = state.tabs.find((t) => t.id === state.activeTabId) ?? state.tabs[0];
   if (!active) return null;
   const compact = state.settings.toolbarLayout === 'compact';
@@ -662,21 +679,21 @@ export function App(): JSX.Element | null {
           <div className="toolbar-group">
             <IconButton
               icon="sidebar"
-              title="Show sidebar"
+              title={t('chrome.toolbar.sidebar')}
               active={state.settings.sidebarOpen}
               onClick={() => void cmd({ type: 'settings-set', patch: { sidebarOpen: !state.settings.sidebarOpen } })}
             />
-            <IconButton icon="back" title="Back" disabled={!active.canGoBack} onClick={() => void cmd({ type: 'back' })} />
-            <IconButton icon="forward" title="Forward" disabled={!active.canGoForward} onClick={() => void cmd({ type: 'forward' })} />
+            <IconButton icon="back" title={t('chrome.toolbar.back')} disabled={!active.canGoBack} onClick={() => void cmd({ type: 'back' })} />
+            <IconButton icon="forward" title={t('chrome.toolbar.forward')} disabled={!active.canGoForward} onClick={() => void cmd({ type: 'forward' })} />
           </div>
           {state.agentSession ? (
-            <span className="private-badge agent-badge" title={`Agent session ${state.agentSession}`}>
-              <Icon name="agent" size={12} /> Agent session
+            <span className="private-badge agent-badge" title={t('chrome.toolbar.agentSessionNamed', { id: state.agentSession })}>
+              <Icon name="agent" size={12} /> {t('chrome.toolbar.agentSession')}
             </span>
           ) : (
             state.isPrivate && (
               <span className="private-badge">
-                <Icon name="moon" size={12} /> Private
+                <Icon name="moon" size={12} /> {t('chrome.toolbar.private')}
               </span>
             )
           )}
@@ -684,7 +701,7 @@ export function App(): JSX.Element | null {
           <div className="toolbar-group">
             <IconButton
               icon="star"
-              title={active.bookmarked ? 'Remove bookmark' : 'Add bookmark'}
+              title={active.bookmarked ? t('chrome.toolbar.removeBookmark') : t('chrome.toolbar.addBookmark')}
               filled={active.bookmarked}
               active={active.bookmarked}
               disabled={!active.displayUrl}
@@ -692,18 +709,18 @@ export function App(): JSX.Element | null {
             />
             <IconButton
               icon="share"
-              title="Share"
+              title={t('chrome.toolbar.share')}
               disabled={!active.displayUrl}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 void cmd({ type: 'share', x: r.left, y: r.bottom + 4 });
               }}
             />
-            <IconButton icon="plus" title="New tab" onClick={() => void cmd({ type: 'tab-new' })} />
-            <IconButton icon="overview" title="Tab overview" active={overview} onClick={() => setOverview((v) => !v)} />
+            <IconButton icon="plus" title={t('chrome.toolbar.newTab')} onClick={() => void cmd({ type: 'tab-new' })} />
+            <IconButton icon="overview" title={t('chrome.toolbar.overview')} active={overview} onClick={() => setOverview((v) => !v)} />
             <IconButton
               icon="menu"
-              title="Menu"
+              title={t('chrome.toolbar.menu')}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 void cmd({ type: 'app-menu', x: r.left, y: r.bottom + 4 });

@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { currentProfile } from './services/profiles';
+import { t } from '../shared/i18n';
 import type { PlatformInfo } from '../shared/page-api';
 import { defaultUiSettings, type Suggestion, type ThemeMode, type UiCommand, type UiSettings } from '../shared/types';
 import { ProfileData } from './data';
 import { registerInternalProtocol } from './internal';
+import { hostOs } from './os';
 import { registerPageBridge } from './pages';
 import { registerAutofill } from './services/autofill';
 import { registerAsBrowser } from './services/default-browser';
@@ -99,7 +101,7 @@ export class AppContext {
     this.prefs = readJson<Record<string, unknown>>(this.prefsFile, {});
     this.logDir = join(userData, 'logs');
     mkdirSync(this.logDir, { recursive: true });
-    this.translucent = process.platform === 'win32' && process.env['BONNIE_OPAQUE'] !== '1';
+    this.translucent = hostOs.translucentWindows && process.env['BONNIE_OPAQUE'] !== '1';
     this.iconPath = join(__dirname, '../../resources/icon.png');
     const forced = process.env['BONNIE_FORCE_THEME'];
     if (forced === 'light' || forced === 'dark') this.uiSettings = { ...this.uiSettings, theme: forced };
@@ -121,14 +123,14 @@ export class AppContext {
           // A private download has no entry to carry a warning: it is said in the private windows, without the name.
           if (done && warning) {
             for (const controller of this.windows) {
-              if (controller.isPrivate && controller.agentId === null) controller.send({ type: 'toast', message: 'A download could not be marked as coming from the internet' });
+              if (controller.isPrivate && controller.agentId === null) controller.send({ type: 'toast', message: t('downloads.toast.privateUnmarked') });
             }
           }
           return;
         }
         this.broadcastPages({ type: 'downloads-changed' });
         if (!done) return;
-        const message = warning ? `Downloaded ${filename}, but it could not be marked as coming from the internet` : `Downloaded ${filename}`;
+        const message = t(warning ? 'downloads.toast.doneUnmarked' : 'downloads.toast.done', { filename });
         for (const controller of this.windows) if (!controller.isPrivate) controller.send({ type: 'toast', message });
       },
       (message) => this.log(message),
@@ -138,7 +140,7 @@ export class AppContext {
       () => this.broadcastPages({ type: 'data-changed' }),
       (version) => {
         for (const controller of this.windows) {
-          controller.send({ type: 'toast', message: `Bonnie ${version} is available. Open Settings to download it.` });
+          controller.send({ type: 'toast', message: t('updates.toast.available', { version }) });
         }
       },
       onTestProfile(),
@@ -165,7 +167,8 @@ export class AppContext {
       this.saveSessionNow();
     });
     this.log(`start version=${app.getVersion()} chromium=${process.versions.chrome} packaged=${app.isPackaged}`);
-    const vaultMessage = vaultStatusMessage(this.vaultStatus());
+    // Log lines are in English whatever the language of the interface.
+    const vaultMessage = vaultStatusMessage(this.vaultStatus(), 'en-US');
     if (vaultMessage) this.log(`vault status: ${vaultMessage}`);
     if (this.pref('blocking', true) && process.env['BONNIE_OFFLINE'] !== '1') void this.network.ensureEngine();
     void this.extensions.loadAll(
@@ -173,7 +176,7 @@ export class AppContext {
     );
     if (app.isPackaged) {
       if (process.env['BONNIE_NO_REGISTER'] !== '1') void registerAsBrowser();
-      setTimeout(() => void this.updater.check().then((message) => this.log(`update check: ${message}`)), Number(process.env['BONNIE_UPDATE_DELAY_MS']) || 15_000);
+      setTimeout(() => void this.updater.check('en-US').then((message) => this.log(`update check: ${message}`)), Number(process.env['BONNIE_UPDATE_DELAY_MS']) || 15_000);
     }
   }
 
@@ -422,7 +425,7 @@ export class AppContext {
   }
 
   platformRequest(method: string, path: string, body: unknown): Promise<unknown> {
-    if (!this.platform) return Promise.reject(new Error('The agent platform is not running'));
+    if (!this.platform) return Promise.reject(new Error(t('errors.platformNotRunning')));
     return this.platform.request(method, path, body);
   }
 }

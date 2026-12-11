@@ -1,0 +1,53 @@
+import type { settings as source } from '../en-US/settings';
+import type { SameKeys } from '../message';
+
+export const settings = {
+  'settings.title': 'Ajustes',
+
+  'settings.general': 'Geral',
+  'settings.defaultBrowser': 'Navegador padrão',
+  'settings.defaultBrowser.yes': 'O Bonnie é o seu navegador padrão.',
+  'settings.defaultBrowser.no': 'O Bonnie não é o seu navegador padrão.',
+  'settings.defaultBrowser.make': 'Tornar padrão…',
+  'settings.searchEngine': 'Mecanismo de pesquisa',
+  'settings.language': 'Idioma',
+  'settings.language.hint': 'O Bonnie muda de idioma na hora. Os textos desenhados pelo próprio Chromium, como as sugestões de ortografia e as janelas de arquivo das páginas, mudam depois de reiniciar.',
+  'settings.language.system': 'O mesmo do sistema',
+  'settings.language.enUS': 'English',
+  'settings.language.ptBR': 'Português (Brasil)',
+
+  'settings.appearance': 'Aparência',
+  'settings.theme': 'Tema',
+  'settings.theme.system': 'Sistema',
+  'settings.theme.light': 'Claro',
+  'settings.theme.dark': 'Escuro',
+  'settings.accent': 'Cor de destaque',
+  'settings.accent.swatch': 'Destaque {color}',
+  'settings.tabLayout': 'Disposição das abas',
+  'settings.tabLayout.hint': 'No modo compacto, as abas e o campo de endereço ficam na mesma linha.',
+  'settings.tabLayout.compact': 'Compacta',
+  'settings.tabLayout.separate': 'Separada',
+  'settings.windowControls': 'Botões da janela',
+  'settings.windowControls.mac': 'À esquerda, redondos',
+  'settings.windowControls.windows': 'À direita, como no Windows',
+
+  'settings.privacy': 'Privacidade e segurança',
+  'settings.blocking': 'Bloquear anúncios e rastreadores',
+  'settings.blocking.hint': 'Usa listas de filtros mantidas pela comunidade, baixadas para este dispositivo.',
+  'settings.httpsFirst': 'HTTPS primeiro',
+  'settings.httpsFirst.hint': 'Tenta primeiro a versão segura do site e avisa antes de abrir uma versão sem segurança.',
+  'settings.suspendTabs': 'Suspender abas inativas',
+  'settings.suspendTabs.hint': 'Libera a memória das abas que você não usa há 30 minutos.',
+  'settings.browsingData': 'Dados de navegação',
+  'settings.clearData': 'Limpar dados de navegação…',
+  'settings.clearData.confirm': 'Limpar o histórico, os cookies e os arquivos em cache deste perfil?',
+  'settings.clearData.done': 'Dados de navegação apagados.',
+
+  'settings.import': 'Importar',
+  'settings.import.note': 'Os favoritos e o histórico são lidos de uma cópia do perfil do outro navegador. As senhas são importadas de um arquivo CSV que você mesmo exporta.',
+  'settings.import.none': 'Nenhum perfil do Chrome ou do Edge foi encontrado neste dispositivo.',
+  'settings.import.run': 'Importar favoritos e histórico',
+  'settings.import.done': 'Importados do {browser}: {bookmarks} favoritos e {history} itens do histórico.',
+  'settings.import.passwords': 'Senhas (CSV)',
+  'settings.import.openPasswords': 'Abrir Senhas',
+} satisfies SameKeys<typeof source>;

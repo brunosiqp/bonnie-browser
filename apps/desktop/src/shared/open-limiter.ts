@@ -1,4 +1,5 @@
 /** Limits on the windows and tabs one page may have the browser open for it. */
+import { t } from './i18n';
 
 export interface OpenLimits {
   /** Popup windows one opener may have open at the same time. */
@@ -60,5 +61,5 @@ export class OpenLimiter {
 
 /** The notice shown when requests of a page were refused. */
 export function blockedPopupsMessage(origin: string): string {
-  return origin ? `Pop-ups from ${origin} were blocked` : 'Pop-ups from this page were blocked';
+  return origin ? t('chrome.toast.popupsBlockedFrom', { origin }) : t('chrome.toast.popupsBlocked');
 }

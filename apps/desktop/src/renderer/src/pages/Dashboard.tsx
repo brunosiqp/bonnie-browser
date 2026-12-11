@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, type JSX, type ReactNode } from 'react';
+import { getLocale, t, type MessageKey } from '../../../shared/i18n';
 import type { PlatformInfo } from '../../../shared/page-api';
+import { tRich } from '../i18n';
 import { Icon } from '../icons';
 import { call } from './api';
+import { errorText as clean } from './common';
 
 type Json = Record<string, unknown>;
 
 const request = <T,>(method: string, path: string, body?: unknown): Promise<T> => call<T>('platform.request', method, path, body ?? null);
-const clean = (error: unknown): string => String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 interface SessionRow {
   id: string;
@@ -20,15 +22,15 @@ interface SessionRow {
 }
 
 const SECTIONS = [
-  { id: 'sessions', label: 'Sessions' },
-  { id: 'connect', label: 'Connect' },
-  { id: 'agent', label: 'Agent' },
-  { id: 'access', label: 'Access' },
-  { id: 'tasks', label: 'Tasks', path: '/v1/task' },
-  { id: 'identities', label: 'Identities', path: '/v1/identities' },
-  { id: 'webhooks', label: 'Webhooks', path: '/v1/webhooks' },
-  { id: 'profiles', label: 'Profiles', path: '/v1/profiles' },
-] as const;
+  { id: 'sessions', label: 'dashboard.section.sessions' },
+  { id: 'connect', label: 'dashboard.section.connect' },
+  { id: 'agent', label: 'dashboard.section.agent' },
+  { id: 'access', label: 'dashboard.section.access' },
+  { id: 'tasks', label: 'dashboard.section.tasks', path: '/v1/task' },
+  { id: 'identities', label: 'dashboard.section.identities', path: '/v1/identities' },
+  { id: 'webhooks', label: 'dashboard.section.webhooks', path: '/v1/webhooks' },
+  { id: 'profiles', label: 'dashboard.section.profiles', path: '/v1/profiles' },
+] as const satisfies readonly { id: string; label: MessageKey; path?: string }[];
 type SectionId = (typeof SECTIONS)[number]['id'];
 
 function Copyable({ label, value, secret = false }: { label: string; value: string; secret?: boolean }): JSX.Element {
@@ -43,7 +45,7 @@ function Copyable({ label, value, secret = false }: { label: string; value: stri
       <div className="setting-control">
         {secret && (
           <button className="button button-quiet" onClick={() => setShown((s) => !s)}>
-            {shown ? 'Hide' : 'Show'}
+            {shown ? t('dashboard.hide') : t('dashboard.show')}
           </button>
         )}
         <button
@@ -55,7 +57,7 @@ function Copyable({ label, value, secret = false }: { label: string; value: stri
             });
           }}
         >
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? t('dashboard.copied') : t('dashboard.copy')}
         </button>
       </div>
     </div>
@@ -82,11 +84,11 @@ function Sessions({ info }: { info: PlatformInfo }): JSX.Element {
 
   const create = (): void => {
     setBusy(true);
-    setStatus('Starting a session…');
+    setStatus(t('dashboard.sessions.starting'));
     void request<{ data: { id: string } }>('POST', '/v1/sessions', { browser: { driver, headless: { active: false } } })
       .then(async (result) => {
         if (url.trim()) await request('POST', `/v1/sessions/${result.data.id}/goto`, { url: /^[a-z]+:/i.test(url.trim()) ? url.trim() : `https://${url.trim()}` });
-        setStatus(`Session ${result.data.id.slice(0, 8)} is running.`);
+        setStatus(t('dashboard.sessions.started', { id: result.data.id.slice(0, 8) }));
         reload();
       })
       .catch((error: unknown) => setStatus(clean(error)))
@@ -112,17 +114,17 @@ function Sessions({ info }: { info: PlatformInfo }): JSX.Element {
       <td>
         <span className={`pill pill-${running ? 'on' : 'off'}`}>{row.status}</span>
       </td>
-      <td>{row.driver === 'electron-tab' ? 'Visible window' : 'Isolated browser'}</td>
-      <td>{new Date(row.created_at).toLocaleString()}</td>
+      <td>{t(row.driver === 'electron-tab' ? 'dashboard.driver.visible' : 'dashboard.driver.isolated')}</td>
+      <td>{new Date(row.created_at).toLocaleString(getLocale())}</td>
       <td>{row.duration ? `${Math.round(row.duration)} s` : '—'}</td>
       <td className="table-actions">
         {running ? (
           <>
             <button className="button button-quiet" onClick={() => watch(row.id)}>
-              Watch
+              {t('dashboard.sessions.watch')}
             </button>
             <button className="button button-quiet" onClick={() => void request('DELETE', `/v1/sessions/${row.id}`).then(reload, (e: unknown) => setStatus(clean(e)))}>
-              End
+              {t('dashboard.sessions.end')}
             </button>
           </>
         ) : (
@@ -135,33 +137,33 @@ function Sessions({ info }: { info: PlatformInfo }): JSX.Element {
   return (
     <>
       <section className="card">
-        <h2>New session</h2>
-        <p className="note">Agent sessions never share cookies, history or passwords with your own browsing.</p>
+        <h2>{t('dashboard.sessions.new')}</h2>
+        <p className="note">{t('dashboard.sessions.note')}</p>
         <div className="inline-form">
-          <input className="search" placeholder="Address to open (optional)" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && create()} />
+          <input className="search" placeholder={t('dashboard.sessions.address')} value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && create()} />
           <select className="select" value={driver} onChange={(e) => setDriver(e.target.value as typeof driver)}>
-            <option value="electron-tab">Visible window</option>
-            <option value="chromium-proc">Isolated browser</option>
+            <option value="electron-tab">{t('dashboard.driver.visible')}</option>
+            <option value="chromium-proc">{t('dashboard.driver.isolated')}</option>
           </select>
           <button className="button" disabled={busy} onClick={create}>
-            Start
+            {t('dashboard.sessions.start')}
           </button>
         </div>
         {status && <p className="note">{status}</p>}
       </section>
       <section className="card">
-        <h2>Running</h2>
+        <h2>{t('dashboard.sessions.running')}</h2>
         {live.length === 0 ? (
-          <p className="note">No sessions are running.</p>
+          <p className="note">{t('dashboard.sessions.none')}</p>
         ) : (
           <table className="table">
             <thead>
               <tr>
-                <th>Session</th>
-                <th>Status</th>
-                <th>Runs in</th>
-                <th>Started</th>
-                <th>Duration</th>
+                <th>{t('dashboard.sessions.column.session')}</th>
+                <th>{t('dashboard.sessions.column.status')}</th>
+                <th>{t('dashboard.sessions.column.runsIn')}</th>
+                <th>{t('dashboard.sessions.column.started')}</th>
+                <th>{t('dashboard.sessions.column.duration')}</th>
                 <th />
               </tr>
             </thead>
@@ -171,7 +173,7 @@ function Sessions({ info }: { info: PlatformInfo }): JSX.Element {
       </section>
       {past.length > 0 && (
         <section className="card">
-          <h2>Recent</h2>
+          <h2>{t('dashboard.sessions.recent')}</h2>
           <table className="table">
             <tbody>{past.slice(0, 20).map((row) => renderRow(row, false))}</tbody>
           </table>
@@ -183,7 +185,7 @@ function Sessions({ info }: { info: PlatformInfo }): JSX.Element {
 
 function Connect({ info }: { info: PlatformInfo }): JSX.Element {
   const mcp = JSON.stringify(
-    { mcpServers: { 'bonnie-browser': { command: info.mcpCommand || 'bonnie', args: ['mcp', 'browser'], env: { BONNIE_API_URL: info.url, BONNIE_API_KEY: '<your key>' } } } },
+    { mcpServers: { 'bonnie-browser': { command: info.mcpCommand || 'bonnie', args: ['mcp', 'browser'], env: { BONNIE_API_URL: info.url, BONNIE_API_KEY: t('dashboard.connect.keyPlaceholder') } } } },
     null,
     2,
   );
@@ -191,19 +193,19 @@ function Connect({ info }: { info: PlatformInfo }): JSX.Element {
   return (
     <>
       <section className="card">
-        <h2>Local API</h2>
-        <p className="note">The API listens on this computer only. Anything holding the key can drive agent sessions, so treat it like a password.</p>
-        <Copyable label="Address" value={info.url} />
-        <Copyable label="API key" value={info.apiKey} secret />
-        <Copyable label="OpenAPI document" value={`${info.url}/v1/openapi.json`} />
+        <h2>{t('dashboard.connect.api')}</h2>
+        <p className="note">{t('dashboard.connect.note')}</p>
+        <Copyable label={t('dashboard.connect.address')} value={info.url} />
+        <Copyable label={t('dashboard.connect.apiKey')} value={info.apiKey} secret />
+        <Copyable label={t('dashboard.connect.openapi')} value={`${info.url}/v1/openapi.json`} />
       </section>
       <section className="card">
-        <h2>First request</h2>
+        <h2>{t('dashboard.connect.firstRequest')}</h2>
         <pre className="log">{curl}</pre>
       </section>
       <section className="card">
-        <h2>MCP client configuration</h2>
-        <p className="note">Three servers are available: <code>browser</code>, <code>platform</code> and <code>docs</code>.</p>
+        <h2>{t('dashboard.connect.mcp')}</h2>
+        <p className="note">{tRich('dashboard.connect.mcpNote', { browser: <code>browser</code>, platform: <code>platform</code>, docs: <code>docs</code> })}</p>
         <pre className="log">{mcp}</pre>
       </section>
     </>
@@ -291,19 +293,19 @@ function AgentSection(): JSX.Element {
   return (
     <>
       <section className="card">
-        <h2>Ask the agent</h2>
-        <p className="note">The agent works in a session of its own, apart from your personal tabs, and stops to ask when it needs a person.</p>
-        <textarea className="input textarea" rows={3} placeholder="What should the agent do?" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        <h2>{t('dashboard.agent.ask')}</h2>
+        <p className="note">{t('dashboard.agent.note')}</p>
+        <textarea className="input textarea" rows={3} placeholder={t('dashboard.agent.prompt')} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         <div className="form-row">
-          <input className="input" placeholder="Starting address (optional)" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input className="input" placeholder={t('dashboard.agent.address')} value={url} onChange={(e) => setUrl(e.target.value)} />
           <select className="select" value={provider} onChange={(e) => setProvider(e.target.value)}>
-            <option value="">Default provider</option>
+            <option value="">{t('dashboard.agent.defaultProvider')}</option>
             {names.map((name) => (
               <option key={name} value={name}>{name}</option>
             ))}
           </select>
           <button className="button" disabled={!prompt.trim() || running} onClick={start}>
-            {running ? 'Working…' : 'Run'}
+            {running ? t('dashboard.agent.working') : t('dashboard.agent.run')}
           </button>
         </div>
         {error && <p className="note">{error}</p>}
@@ -317,23 +319,23 @@ function AgentSection(): JSX.Element {
         )}
       </section>
       <section className="card">
-        <h2>Model providers</h2>
-        <p className="note">Bring your own key. Keys are stored encrypted on this computer and never shown again.</p>
+        <h2>{t('dashboard.agent.providers')}</h2>
+        <p className="note">{t('dashboard.agent.providersNote')}</p>
         {providers.length > 0 && (
           <table className="table">
             <thead>
-              <tr><th>Name</th><th>Kind</th><th>Model</th><th>Key</th><th /></tr>
+              <tr><th>{t('dashboard.agent.column.name')}</th><th>{t('dashboard.agent.column.kind')}</th><th>{t('dashboard.agent.column.model')}</th><th>{t('dashboard.agent.column.key')}</th><th /></tr>
             </thead>
             <tbody>
               {providers.map((p) => (
                 <tr key={p.id}>
-                  <td>{p.name}{p.is_default ? ' (default)' : ''}</td>
+                  <td>{p.is_default ? t('dashboard.agent.defaultMark', { name: p.name }) : p.name}</td>
                   <td>{p.kind}</td>
                   <td>{p.model}</td>
-                  <td>{p.has_key ? 'Stored' : 'None'}</td>
+                  <td>{p.has_key ? t('dashboard.agent.keyStored') : t('dashboard.agent.keyNone')}</td>
                   <td className="table-actions">
                     <button className="button button-quiet" onClick={() => void request('DELETE', `/v1/llm-providers/${p.id}`).then(load).catch((e: unknown) => setError(clean(e)))}>
-                      Remove
+                      {t('dashboard.agent.remove')}
                     </button>
                   </td>
                 </tr>
@@ -342,22 +344,22 @@ function AgentSection(): JSX.Element {
           </table>
         )}
         <div className="form-row">
-          {field('name', 'Name')}
+          {field('name', t('dashboard.agent.column.name'))}
           <select className="select" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
             <option value="chat-completions">chat-completions</option>
             <option value="messages">messages</option>
           </select>
-          {field('model', 'Model')}
+          {field('model', t('dashboard.agent.column.model'))}
         </div>
         <div className="form-row">
-          {field('base_url', 'Base address, for example https://host/v1')}
-          {field('api_key', 'API key', 'password')}
+          {field('base_url', t('dashboard.agent.baseAddress'))}
+          {field('api_key', t('dashboard.connect.apiKey'), 'password')}
           <button className="button" disabled={!draft.name || !draft.base_url || !draft.model} onClick={addProvider}>
-            Add
+            {t('dashboard.agent.add')}
           </button>
         </div>
         <label className="check">
-          <input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} /> The model runs on this computer or on my private network
+          <input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} /> {t('dashboard.agent.local')}
         </label>
       </section>
     </>
@@ -394,17 +396,17 @@ function AccessSection(): JSX.Element {
   };
   return (
     <section className="card">
-      <h2>Agent access</h2>
-      <p className="note">An agent that asks for access shows a short code. Approve a request only after typing the same code here.</p>
+      <h2>{t('dashboard.access.heading')}</h2>
+      <p className="note">{t('dashboard.access.note')}</p>
       {error && <p className="note">{error}</p>}
       {!items ? (
-        <p className="note">Loading…</p>
+        <p className="note">{t('dashboard.loading')}</p>
       ) : items.length === 0 ? (
-        <p className="note">No agent has asked for access.</p>
+        <p className="note">{t('dashboard.access.none')}</p>
       ) : (
         <table className="table">
           <thead>
-            <tr><th>Agent</th><th>Scopes</th><th>Status</th><th>Asked</th><th /></tr>
+            <tr><th>{t('dashboard.access.column.agent')}</th><th>{t('dashboard.access.column.scopes')}</th><th>{t('dashboard.access.column.status')}</th><th>{t('dashboard.access.column.asked')}</th><th /></tr>
           </thead>
           <tbody>
             {items.map((item) => (
@@ -412,18 +414,18 @@ function AccessSection(): JSX.Element {
                 <td>{item.agent_name}{item.description ? ` — ${item.description}` : ''}</td>
                 <td>{item.scopes.join(', ')}</td>
                 <td><span className="pill">{item.status}</span></td>
-                <td>{new Date(item.created_at).toLocaleString()}</td>
+                <td>{new Date(item.created_at).toLocaleString(getLocale())}</td>
                 <td className="table-actions">
                   {item.status === 'pending' ? (
                     <>
-                      <input className="input input-code" placeholder="Code" value={codes[item.id] ?? ''} onChange={(e) => setCodes({ ...codes, [item.id]: e.target.value })} />
+                      <input className="input input-code" placeholder={t('dashboard.access.code')} value={codes[item.id] ?? ''} onChange={(e) => setCodes({ ...codes, [item.id]: e.target.value })} />
                       <button className="button" disabled={!codes[item.id]} onClick={() => act('POST', `/v1/agent-access/${item.id}/approve`, { user_code: codes[item.id] })}>
-                        Approve
+                        {t('dashboard.access.approve')}
                       </button>
-                      <button className="button button-quiet" onClick={() => act('POST', `/v1/agent-access/${item.id}/deny`)}>Deny</button>
+                      <button className="button button-quiet" onClick={() => act('POST', `/v1/agent-access/${item.id}/deny`)}>{t('dashboard.access.deny')}</button>
                     </>
                   ) : (
-                    <button className="button button-quiet" onClick={() => act('DELETE', `/v1/agent-access/${item.id}`)}>Revoke</button>
+                    <button className="button button-quiet" onClick={() => act('DELETE', `/v1/agent-access/${item.id}`)}>{t('dashboard.access.revoke')}</button>
                   )}
                 </td>
               </tr>
@@ -452,12 +454,12 @@ function ResourceList({ path, label }: { path: string; label: string }): JSX.Ele
   }, [path]);
   const text = (value: unknown): ReactNode => (value === null || value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value));
   if (error) return <section className="card"><p className="note">{error}</p></section>;
-  if (!items) return <section className="card"><p className="note">Loading…</p></section>;
+  if (!items) return <section className="card"><p className="note">{t('dashboard.loading')}</p></section>;
   if (items.length === 0) {
     return (
       <section className="card">
         <h2>{label}</h2>
-        <p className="note">Nothing here yet. Create {label.toLowerCase()} through the API, the SDKs or the command line.</p>
+        <p className="note">{t('dashboard.resources.empty', { what: label.toLocaleLowerCase(getLocale()) })}</p>
       </section>
     );
   }
@@ -496,13 +498,13 @@ export function DashboardPage(): JSX.Element | null {
   return (
     <main className="page page-wide">
       <header className="page-header">
-        <h1>Agent Platform</h1>
-        <span className={`pill pill-${info.running ? 'on' : 'off'}`}>{info.running ? 'Running' : 'Stopped'}</span>
+        <h1>{t('dashboard.title')}</h1>
+        <span className={`pill pill-${info.running ? 'on' : 'off'}`}>{info.running ? t('dashboard.running') : t('dashboard.stopped')}</span>
       </header>
       {!info.running ? (
         <section className="card">
           <p className="note">
-            <Icon name="warn" size={14} /> The agent platform is not running. Check Diagnostics for the reason.
+            <Icon name="warn" size={14} /> {t('dashboard.notRunning')}
           </p>
         </section>
       ) : (
@@ -510,7 +512,7 @@ export function DashboardPage(): JSX.Element | null {
           <nav className="segmented segmented-wide">
             {SECTIONS.map((s) => (
               <button key={s.id} className={s.id === section ? 'is-active' : ''} onClick={() => setSection(s.id)}>
-                {s.label}
+                {t(s.label)}
               </button>
             ))}
           </nav>
@@ -518,7 +520,7 @@ export function DashboardPage(): JSX.Element | null {
           {section === 'connect' && <Connect info={info} />}
           {section === 'agent' && <AgentSection />}
           {section === 'access' && <AccessSection />}
-          {'path' in current && <ResourceList key={current.id} path={current.path} label={current.label} />}
+          {'path' in current && <ResourceList key={current.id} path={current.path} label={t(current.label)} />}
         </>
       )}
     </main>
